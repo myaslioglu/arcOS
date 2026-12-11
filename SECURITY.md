@@ -277,30 +277,32 @@ Deliberate, documented exceptions to this project's "no high/critical `npm audit
   below), which pins `@reown/appkit 1.7.8` and so `@reown/appkit-wallet 1.7.8` with its `zod 3.22.4`. It would need a
   scoped override to a patched `zod`, checked on its own.
 
-### `picomatch` (via vitest and its vite, the ESLint config, WalletConnect's `unstorage`, and the Firebase CLI)
+### `tar` (via the Firebase CLI in `tools/firebase`)
 
-- **Advisory:** GHSA-fc5q-39xc-vjpf (`severity: high`, published 2026-10-19): a glob pattern made of single-branch
-  repeated extglobs (`+(*)`, `+(*a)`) compiles to a regular expression that backtracks exponentially, blocking the event
-  loop. It covers `picomatch <= 4.0.7`. 4.0.7 is the latest release, and 2.3.2 (the line `anymatch`, `readdirp` and
-  `micromatch` use) the latest 2.x, so there is no version to update or override to.
-- **Why it isn't exploitable here:** the attacker has to supply the glob pattern. picomatch does run here, but every
-  pattern it gets is ours:
-  - vitest (and its vite) and the lint config (`eslint-config-next` → `fast-glob` → `micromatch`; typescript-eslint and
-    `eslint-import-resolver-typescript` → `tinyglobby`) glob this repository's own config and source, at test and lint
-    time only.
-  - In the root lockfile picomatch is also a runtime dependency, through `@walletconnect/keyvaluestorage` →
-    `unstorage` → `anymatch`. `unstorage` loads `anymatch` only in its Node `fs` driver. WalletConnect's browser build
-    imports only `unstorage`'s core (it carries its own IndexedDB driver) and its Node build `unstorage/drivers/fs-lite`,
-    so nothing in the web build loads the npm `anymatch` or `picomatch` packages. Next's server ships its own copy of
-    picomatch, which matches only the `images` patterns from `next.config`, and there are none.
-  - The pinned Firebase CLI (`tools/firebase`) reaches picomatch only through `chokidar`, which its Firestore emulator
-    uses to watch our rules file in CI's emulator runs. Its other path, `node-gyp` → `tinyglobby`, never
-    runs: every install of the CLI uses `npm ci --ignore-scripts`.
-- **Decided by:** the project owner, in chat, 2026-11-17.
-- **Handled by:** two expiring entries in `scripts/audit-allowlist.json`, one for the root audit and one for
-  `tools/firebase` (both `runtime: true`, until 2026-12-17). Remove them once patched releases cover both lines in use
-  (2.x and 4.x) and the lockfiles pick them up. If only 4.x is patched, moving the picomatch under `anymatch`, `readdirp`
-  and `micromatch` to 4.x crosses a major version and needs its own check, as with `toml` above.
+- **Advisories:** 22 high advisories published from 2026-11-28 on, against `tar < 8.0.0` (GHSA-7c32-79xj-j3jp against
+  `< 8.0.2`): symlink and link-path escapes on extraction, PAX and GNU header parsing differentials, and memory or CPU
+  exhaustion. Most have no `7.x` patch. The pinned CLI, `firebase-tools 15.32.0`, declares `tar ^7.5.11`, and `node-gyp`
+  (under `superstatic` → `re2`) `^7.5.4`. The latest CLI, `15.39.0` (checked 2026-12-11), still declares `^7.5.21`, so a
+  bump of the CLI doesn't help.
+- **Override applied (`tools/firebase/package.json`, beside `basic-ftp`):**
+  ```json
+  "overrides": { "tar": "8.1.7" }
+  ```
+  `tar 8` is a new API (promises and web streams, no callbacks, separate sync commands), one major above what the CLI
+  declares, so the override pins the exact version that was checked, as the `basic-ftp` one does. The CLI calls tar in
+  one place, in 15.32.0 and 15.39.0 alike: `tar.create({ gzip, file, cwd, portable }, files)` in
+  `lib/deploy/apphosting/util.js`, for App Hosting local builds, which this project doesn't use (its App Hosting and
+  functions deploys zip their source with `archiver`). The CLI loads that module with its commands. `tar 8` keeps that
+  call as it was. `node-gyp` extracts Node's headers with the v7 stream API, which v8 dropped, but it runs only from
+  `re2`'s install script, and every install of the CLI uses `--ignore-scripts` (superstatic uses `RegExp` without `re2`).
+- **Checked on 2026-12-11,** with Node 22: `npm ci --ignore-scripts` with npm 11.19.1 and with npm 10;
+  `firebase --version`; the CLI's own `createLocalBuildTarArchive` on `apps/web`, whose archive the system tar extracts
+  to the source's bytes, and whose tar data is byte for byte what `tar 7.5.22` writes from the same files and options;
+  its `createSourceDeployArchive` and functions packaging (`prepareFunctionsUpload`), run offline; and `@arcos/data`'s
+  unit tests, which run the CLI's Firestore deploy code.
+- **Exit condition:** remove the override once the CLI depends on `tar >= 8.0.2` itself. Before a CLI bump, check
+  where the new version calls tar (`grep -rn 'require("tar")' tools/firebase/node_modules/firebase-tools/lib`) against
+  the v8 API.
 
 ### `query-string` (via `@walletconnect/utils`)
 

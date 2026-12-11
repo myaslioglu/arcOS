@@ -6,6 +6,7 @@
     "firebase-tools": "15.32.0"
   },
   "overrides": {
-    "basic-ftp": "6.2.1"
+    "basic-ftp": "6.2.1",
+    "tar": "8.1.7"
   }
 }
