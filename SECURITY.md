@@ -196,6 +196,9 @@ The Inspector reads Ethereum, Base, Arbitrum One and OP Mainnet only from the si
   network.
 - **Spending.** Each chain's pages, card and badge take a turn from a per-client limiter (above), and the explorer reads
   for these chains have a daily budget per server instance ([docs/OPERATIONS.md](docs/OPERATIONS.md#the-inspectors-other-chains)).
+  A 402 from the explorer switches its reads off for the chain that answered it until the UTC day ends. The server reads
+  at most the first 4 KiB of that answer's body, only to tell a plan that doesn't cover the chain from a spent quota, and
+  no part of the body reaches a report or a log.
   Walking many addresses costs a client its turns, not the site's quota. At most 4 uncached inspections of these chains
   run at once in an instance, in a gate apart from Arc's 8, so that walk can fill these chains' gate but never takes one
   of Arc's slots, and its explorer reads wait behind Arc's, which always get the next turn first.

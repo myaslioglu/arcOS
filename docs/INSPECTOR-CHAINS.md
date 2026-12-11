@@ -42,7 +42,7 @@ reads these chains for the Inspector, so no key reaches it.
 | Chain id | 1 | 8453 | 42161 | 10 |
 | RPC, with `INSPECT_RPC_KEY` | `eth-mainnet.g.alchemy.com` | `base-mainnet.g.alchemy.com` | `arb-mainnet.g.alchemy.com` | `opt-mainnet.g.alchemy.com` |
 | RPC fallback (public) | `ethereum-rpc.publicnode.com` | `mainnet.base.org` | `arb1.arbitrum.io/rpc` | `mainnet.optimism.io` |
-| Explorer data | Blockscout PRO API, `api.blockscout.com/1` | `api.blockscout.com/8453` | `api.blockscout.com/42161` | `api.blockscout.com/10` |
+| Explorer data | Blockscout PRO API, `api.blockscout.com/1` | `api.blockscout.com/8453`, on a paid plan only | `api.blockscout.com/42161` | `api.blockscout.com/10` |
 | Evidence links | `eth.blockscout.com` | `base.blockscout.com` | `arbitrum.blockscout.com` | `optimism.blockscout.com` |
 | Also linked (never evidence) | Etherscan | Basescan | Arbiscan | Optimistic Etherscan |
 | Second source for verification | Sourcify | Sourcify | Sourcify | Sourcify |
@@ -55,7 +55,16 @@ reads these chains for the Inspector, so no key reaches it.
   ([OPERATIONS.md](OPERATIONS.md#the-inspectors-other-chains)). Without the key, past the budget, or with a budget of 0
   (switched off), the explorer isn't asked: holder concentration reads "couldn't check", and so does source verification
   unless Sourcify has a match. The report says why ("The explorer wasn't asked: ..."), and so do the proof page, the
-  badge's title and the social card.
+  badge's title and the social card. A 402 from the explorer does the same for the chain that answered it, and no other,
+  until the UTC day ends in that server instance ([Blockscout](#blockscout) below).
+- **Base on Blockscout's free plan.** The free plan, the one the site's key is on, covers every chain but Base. So Base
+  has no explorer reads: its holder concentration reads "couldn't check", its source verification rests on Sourcify
+  (a match there is a pass; no match reads "couldn't check"), and its reports say "The explorer wasn't asked: the
+  Blockscout plan this site uses doesn't include Base." The first Base inspection of the day in each server instance
+  meets the 402, and its own findings say the explorer didn't answer. Ethereum, Arbitrum One and OP Mainnet aren't
+  affected. A paid plan, Builder and up per Blockscout's rate-limits page, would add Base's explorer reads, with no
+  change to the code or the settings; whether to buy one is the owner's decision
+  ([OPERATIONS.md](OPERATIONS.md#the-inspectors-other-chains)).
 - **Sourcify.** `sourcify.dev/server/v2/contract/<chain id>/<address>`, free and keyless, 5 seconds a request: one for
   the token, and one for the code a proxy runs.
 - **Cache and limits.** A report is kept 5 minutes in each server instance (30 seconds when degraded), keyed by chain and
@@ -226,8 +235,20 @@ The Inspector counts `match` and `exact_match` as verified, a 404 as "no match",
 ### Blockscout
 
 - The PRO API without a key answers 402: `{"error":"Proceed with API key or make a X402 payment to continue"}`. The
-  server never asks it without one, and a 402 with the key (the plan's quota or payment gone) spends the rest of the
-  day's budget at once.
+  server never asks it without one. With a key, Blockscout documents two more 402s, for a chain or an endpoint the key's
+  plan doesn't cover: "Featured chain <chain_id> requires one of the following plans: ..." and "Endpoint <path> requires
+  one of the following plans: ..." (https://docs.blockscout.com/rate-limits.md, "Plan-restricted chains and
+  endpoints"). A 402 switches the explorer off for the chain that answered it, until the UTC day ends in that server
+  instance, and the other chains keep reading. The server reads at most the first 4 KiB of the body, only to look for
+  "requires one of the following plans" in any case: with it, that chain's reports say the plan doesn't include the
+  chain; with any other 402, that the day's explorer reads for the chain are used up. No part of the body reaches a
+  report or a log.
+- Base isn't on the free plan: "Base (8453) is not included in the Free tier. Base API access requires a paid plan."
+  (the same page). On 2026-12-11, `https://api.blockscout.com/api/json/featured-chains` listed Base's plans as Builder,
+  Business and Pro, and didn't list the other three chains, which every plan covers; `.../api/json/endpoints` limited
+  none of the endpoints the Inspector reads (`smart-contracts`, `addresses`, `tokens`, `tokens/<address>/holders`,
+  `addresses/<address>/token-balances`) to a plan. That day, with the site's key, on the free plan, an Ethereum
+  inspection read the PRO API, and the first Base inspection got a 402.
 - The public instances: `eth.blockscout.com` and `optimism.blockscout.com` answered the server (`smart-contracts`,
   `tokens` and `tokens/<address>/holders`, the same shapes as Arc's explorer); `eth.blockscout.com` answered 500 for
   USDC's contract record once that day and 200 later. `base.blockscout.com` and `arbitrum.blockscout.com` answered 403

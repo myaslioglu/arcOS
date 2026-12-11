@@ -108,7 +108,8 @@ The Inspector's other chains stay off unless a mainnet build names them in `NEXT
 `base`, `arbitrum`, `optimism`, separated by commas); with it unset, their routes answer 404. The server then reads
 each chain's public RPC, or Alchemy first when `INSPECT_RPC_KEY` is set (server-only, never `NEXT_PUBLIC_`). Their
 explorer reads go through `BLOCKSCOUT_API_KEY` too, and count against `INSPECT_EXPLORER_DAILY_BUDGET` (300 a UTC day
-per server process unless set). [docs/INSPECTOR-CHAINS.md](docs/INSPECTOR-CHAINS.md) has the details.
+per server process unless set). On Blockscout's free plan Base has none; they take a paid plan.
+[docs/INSPECTOR-CHAINS.md](docs/INSPECTOR-CHAINS.md) has the details.
 
 Sign-in with Ethereum (`/api/auth/*`) needs two server settings: `NEXT_PUBLIC_SITE_URL`, whose host is the only domain a
 sign-in message may name, and `ARCOS_SESSION_SECRET`, 32 random bytes or more that sign the session cookie (on App
@@ -317,8 +318,10 @@ Watchdog, Finder and the token index stay Arc's. The nine checks are the same. W
   through, but a liquid or undecided one keeps a pass to a warning, as a hooked or EURC pool does on Arc.
 - The PREVRANDAO warning says what the opcode gives on that chain: a value validators can bias on Ethereum; Ethereum's
   RANDAO value from a block the sequencer chose, known in advance, on Base and OP Mainnet; always 1 on Arbitrum.
-- Holder concentration, and Blockscout's side of source verification, need the server's Blockscout PRO key and a share
-  of its daily explorer reads. Without either, those parts read "couldn't check", and the report says why.
+- Holder concentration, and Blockscout's side of source verification, need the server's Blockscout PRO key, a share
+  of its daily explorer reads, and a Blockscout plan that covers the chain. Without one of them, those parts read
+  "couldn't check", and the report says why. Blockscout's free plan, the one the site's key is on, covers every chain
+  but Base.
 
 ## What Inspector can and can't see
 
@@ -596,7 +599,13 @@ Watchdog, Finder and the token index stay Arc's. The nine checks are the same. W
     half on their own; when contracts make up the rest, it is a warning that says so.
   - Explorer reads come out of the same Blockscout plan as Arc's server pages, Revoke and the indexer. Each server
     instance has a daily share for these chains (300 reads by default, 50 to 75 inspections). Past it, until the UTC day
-    ends, holder concentration reads "couldn't check" and source verification rests on Sourcify alone.
+    ends, holder concentration reads "couldn't check" and source verification rests on Sourcify alone. A 402 from the
+    explorer does the same for the chain that answered it, and no other.
+  - Base isn't on Blockscout's free plan, the one the site's key is on, so Base has no explorer reads: its holder
+    concentration reads "couldn't check" and its source verification rests on Sourcify. The first Base inspection of the
+    day in each server instance says the explorer didn't answer; the ones after it say "The explorer wasn't asked: the
+    Blockscout plan this site uses doesn't include Base." A paid plan (Builder and up, per Blockscout's rate-limits page)
+    would add those reads.
   - There is no Radar, Watchdog or index for these chains, and no report is stored.
 - The contracts are unaudited.
 

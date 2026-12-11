@@ -70,13 +70,15 @@ const chainsGate = processGlobal("inspect.chainsGate", () => inFlightGate(CHAINS
 // each request then gets at most 8 s, and none is still sent once its inspection's deadline has
 // passed (see explorer-fetch.ts in @arcos/inspector). The PRO API's limit is per key, across chains, so
 // every chain's calls share one window of 4 a second, in two queues (`explorerPacer` in server-rpc.ts): Arc's, always
-// served first, and the other chains', which ask the explorer only while their daily budget lasts (below). The other
-// chains' 4 inspections running beside Arc's 8 add to Arc's worst case only the turns already given out in the last
-// second, about 1 s at most, and never their 24 calls. Theirs wait behind Arc's: with both gates full, 12 × 6 calls
-// take about 18 s, so the last of theirs in line run out of time and answer "busy" (InspectionTimeout).
+// served first, and the other chains', which ask the explorer only while their daily budget lasts and it hasn't
+// refused their chain today (below). The other chains' 4 inspections running beside Arc's 8 add to Arc's worst case
+// only the turns already given out in the last second, about 1 s at most, and never their 24 calls. Theirs wait behind
+// Arc's: with both gates full, 12 × 6 calls take about 18 s, so the last of theirs in line run out of time and answer
+// "busy" (InspectionTimeout).
 const explorerTurns = explorerPacer();
 
-// The explorer calls inspections off Arc may make in a UTC day, per process (explorer-budget.ts). Arc's aren't counted.
+// The explorer calls inspections off Arc may make in a UTC day, per process, and the chains the explorer refused today
+// with a 402, each on its own (explorer-budget.ts). Arc's calls aren't counted, and a 402 on Arc refuses nothing here.
 const explorerBudget = processGlobal("inspect.explorerBudget", () => dailyBudget());
 
 /**
@@ -91,11 +93,14 @@ export function cachedInspection(address: Address, chainKey: InspectChainKey = "
   return cache.get(`${chain.key}:${address.toLowerCase()}`, () =>
     chainsGate.run(async () => {
       const controller = new AbortController();
-      // Blockscout's PRO API for the chain, the only explorer the server reads off Arc, while today's budget lasts.
+      // Blockscout's PRO API for the chain, the only explorer the server reads off Arc, while today's budget lasts and it
+      // hasn't refused this chain today.
       const explorerApi = proExplorerApi(chain.chainId, process.env.BLOCKSCOUT_API_KEY);
-      const explorerSkipped = explorerSkipReason(explorerApi !== undefined, explorerBudget);
-      // Behind Arc's reads in the explorer's queues (see `explorerTurns`).
-      const fetchFn = explorerFetch(explorerTurns.low, controller.signal, budgetedFetch(explorerBudget));
+      const explorerSkipped = explorerSkipReason(explorerApi !== undefined, explorerBudget, chain);
+      // Behind Arc's reads in the explorer's queues (see `explorerTurns`). A 402 refuses this chain alone, for the rest of
+      // the UTC day. The inspection that meets it reads "The explorer didn't answer" and is degraded, so it is kept 30
+      // seconds; the ones after it give the reason (`explorerSkipReason`) and aren't degraded.
+      const fetchFn = explorerFetch(explorerTurns.low, controller.signal, budgetedFetch(explorerBudget, chain.chainId));
       // The trade check fits its round trips inside the same deadline (DEADLINE_MS from now, as withDeadline counts it).
       const deadlineAt = Date.now() + DEADLINE_MS;
       const input = inspectInputFor(chain, address, inspectRpcClient(chain), {
