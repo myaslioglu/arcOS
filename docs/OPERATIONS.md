@@ -486,9 +486,9 @@ Watchdog and Stats are Arc's alone, and no report of these chains is stored.
 **What an inspection reads.** Measured on 2026-11-27, one uncached inspection sends 41 to 69 RPC requests: 30 to 56
 `eth_call`s, up to 6 more with a state override (the trade check's round trips), 3 to 7 `eth_getStorageAt`, 1 to 3
 `eth_getCode`, an `eth_blockNumber` and, with a trade, an `eth_gasPrice`. While the explorer budget lasts it also makes 4
-to 6 Blockscout PRO API calls, and it asks Sourcify once, twice for a proxy. A report is kept 5 minutes in each instance
-(30 seconds when degraded), and `/api/inspect`, `/badge` and the social card as long at the CDN, so a report asked for
-again in that time costs nothing.
+to 6 Blockscout PRO API calls (on Base, only on a paid Blockscout plan: below), and it asks Sourcify once, twice for a
+proxy. A report is kept 5 minutes in each instance (30 seconds when degraded), and `/api/inspect`, `/badge` and the
+social card as long at the CDN, so a report asked for again in that time costs nothing.
 
 **The RPC key, `INSPECT_RPC_KEY`.** One Alchemy key for the four chains, a Secret Manager secret the server reads at
 runtime. It goes in the `Authorization` header of each call to `eth-mainnet`, `base-mainnet`, `arb-mainnet` or
@@ -512,10 +512,10 @@ to 75 inspections (each sends 4 to 6). Arc's calls aren't counted. App Hosting r
 day at most from the instances running at once, under a third of the 2,000 that the plan's 5,000 leaves after the
 indexer. An instance that starts later in the day starts a count of its own, so a day in which instances stop and start
 can spend more; the plan's quota stays the hard limit. Whether there is budget left is asked when an inspection starts,
-and each request it sends is counted; a 402 from the explorer (the plan's quota or payment gone) spends the rest of
-the day's budget at once. Past the budget, an inspection runs without the explorer: holder concentration reads
-"couldn't check" and source verification rests on Sourcify, and the report, the proof page, the badge's title and the
-social card say "The explorer wasn't asked: this server has used up today's explorer reads for chains other than Arc."
+and each request it sends is counted, a 402 among them. Past the budget, an inspection runs without the explorer:
+holder concentration reads "couldn't check" and source verification rests on Sourcify, and the report, the proof page,
+the badge's title and the social card say "The explorer wasn't asked: this server has used up today's explorer reads
+for chains other than Arc."
 Such a report isn't degraded, so it is kept 5 minutes. To change the budget, set `INSPECT_EXPLORER_DAILY_BUDGET` (a
 plain runtime value, a whole number from 0 to 1,000,000) in `apps/web/apphosting.yaml`; anything else is ignored and the
 default applies. 0 switches these reads off: the explorer is never asked for these chains, and the reports say "The
@@ -527,7 +527,36 @@ the next turn first (`explorerPacer` in `apps/web/src/lib/server-rpc.ts`). With 
 4 all reading the explorer at once, Arc's 48 reads take about 12 seconds, as with Arc alone, plus at most a second for
 turns already given out to these chains; these chains' 24 come after them, about 18 seconds in all, past the 15-second
 deadline, so their inspections last in line answer "busy". Once the day's budget is spent, these chains add nothing to
-the queue.
+the queue, and a chain the explorer refused that day (below) adds nothing to it either.
+
+**A 402 from the explorer.** It switches the explorer off for the chain that answered it, and no other, until the UTC
+day ends in that instance (`apps/web/src/lib/explorer-budget.ts`). The other chains keep reading while the budget
+lasts, and Arc's reads never go through any of this. The server reads at most the first 4 KiB of the answer's body,
+only to look for Blockscout's words for a plan that doesn't cover the request, "requires one of the following plans" in
+any case ("Featured chain <chain_id> requires one of the following plans: ..." or "Endpoint <path> requires one of the
+following plans: ..."), and no part of the body reaches a report or a log. With those words, that chain's reports say
+"The explorer wasn't asked: the Blockscout plan this site uses doesn't include Base." (the chain's name from the
+registry); with any other 402, taken as the plan's quota or its payment gone, "The explorer wasn't asked: this server
+has used up today's explorer reads for Base." Either reads as a spent budget does: holder concentration reads
+"couldn't check", source verification rests on Sourcify, and the report isn't degraded. The inspection that meets the
+402 had already asked, so its own findings say "The explorer didn't answer" and it is degraded, kept 30 seconds; the
+ones after it give the reason. A request of that chain still waiting for its turn when the 402 comes back isn't sent.
+If the key's quota really is gone on every chain, each chain finds that out for itself: it spends at most one more
+request on its own 402 (besides any of its requests already on their way), and none after it that day. Blockscout
+charges no credits for a 402 (its rate-limits page), but the budget counts it like any request.
+
+**Base on Blockscout's free plan.** The site's key is on Blockscout's free plan, which covers every chain but Base:
+"Base (8453) is not included in the Free tier. Base API access requires a paid plan."
+(https://docs.blockscout.com/rate-limits.md; https://docs.blockscout.com/devs/pro-api lists the free plan's chains as
+"All chains except Base"). On 2026-12-11 `https://api.blockscout.com/api/json/featured-chains` listed Base's plans as
+Builder, Business and Pro, and `.../api/json/endpoints` limited none of the endpoints the Inspector reads to a plan;
+that day, an Ethereum inspection read the explorer, and the first Base inspection got a 402. So on this plan Base has
+no explorer reads: its holder concentration reads "couldn't check" and its source verification rests on Sourcify. In
+each instance the first Base inspection of the day meets the 402 and says the explorer didn't answer; the ones after it
+say "The explorer wasn't asked: the Blockscout plan this site uses doesn't include Base." Ethereum, Arbitrum One and OP
+Mainnet read the explorer as above. A paid plan, Builder and up per the rate-limits page (Builder was $49 a month there
+on 2026-12-11), would add Base's explorer reads with no change to the code or the settings: an instance that met Base's
+402 asks again once the UTC day ends, or once it restarts (a rollout). Whether to buy one is the owner's decision.
 
 **What it costs.** Alchemy prices requests in compute units (CU): 26 for an `eth_call`, 20 for `eth_getCode`,
 `eth_getStorageAt` or `eth_gasPrice`, 10 for `eth_blockNumber` (its pricing page, 2026-11-27). An uncached inspection
@@ -549,8 +578,10 @@ never take one of Arc's slots. Their explorer reads share Arc's pace but wait be
 service, the same lines as Arc's with the chain's slug before the error's name: `inspect failed base TypeError`, and
 likewise `badge inspect failed`, `proof page inspect failed` and `og inspect failed`. A busy instance or a timeout
 (`InspectorBusy`, `InspectionTimeout`) isn't logged; the route answers 503, or the page says it is busy. Nothing logs
-the budget: a report whose holders read "The explorer wasn't asked: this server has used up today's explorer reads"
-says it is spent.
+the budget or a 402. A report whose holders read "The explorer wasn't asked: this server has used up today's explorer
+reads for chains other than Arc." says the instance's budget is spent; "...today's explorer reads for Base." (or another
+chain's name), that the explorer answered that chain 402; and "...the Blockscout plan this site uses doesn't include
+Base.", that the plan doesn't cover the chain.
 
 ## Deploying
 

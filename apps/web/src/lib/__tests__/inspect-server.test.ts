@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ExtraPool, InspectInput, Report, V4PositionIndex } from "@arcos/inspector";
 
 // A marker module that throws outside a server build.
@@ -18,7 +18,10 @@ vi.mock("@arcos/inspector", async (original) => {
   return { ...real, inspect, explorerFetch };
 });
 
+import { arcInspectChain, inspectChain } from "@arcos/chain";
+import type { DailyBudget } from "../explorer-budget";
 import { cachedInspection } from "../inspect-server";
+import { processGlobal } from "../process-global";
 import { explorerPacer } from "../server-rpc";
 
 const KEY = {
@@ -191,5 +194,98 @@ describe("the explorer's queues", () => {
     const { high, low } = explorerPacer();
     expect(explorerFetch).toHaveBeenCalledTimes(3);
     expect(explorerFetch.mock.calls.map(([turn]) => (turn === high ? "high" : turn === low ? "low" : "neither"))).toEqual(["high", "low", "low"]);
+  });
+});
+
+describe("a 402 from the explorer", () => {
+  const ARC = arcInspectChain("mainnet").chainId;
+  const ETHEREUM = inspectChain("mainnet", "ethereum")!.chainId;
+  const BASE = inspectChain("mainnet", "base")!.chainId;
+  let n = 0;
+  /** A fresh address per call: the report cache is one per process, for every case in this file. */
+  const fresh = () => `0x00000000000000000000000000000000000e${(++n).toString(16).padStart(4, "0")}` as `0x${string}`;
+  /** The chain ids the explorer was asked about, in order (the PRO API's path starts with one). */
+  let asked: number[] = [];
+  /** The explorer, answering each chain id with a status and a body, and any other with 200 `{}`. */
+  const explorerAnswers = (answers: Record<number, [number, string]>) => {
+    asked = [];
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      const chainId = Number(new URL(String(input)).pathname.split("/")[1]);
+      asked.push(chainId);
+      const [status, body] = answers[chainId] ?? [200, "{}"];
+      return new Response(body, { status, headers: { "content-type": "application/json" } });
+    });
+  };
+  /** This process's explorer budget, the one inspect-server.ts made. */
+  const budget = () =>
+    processGlobal<DailyBudget>("inspect.explorerBudget", () => {
+      throw new Error("inspect-server.ts makes it");
+    });
+  /** What the engine was handed for an inspection of a fresh address on `chain`. The engine reads the explorer once. */
+  const inspected = async (chain: "arc" | "ethereum" | "base") => {
+    await cachedInspection(fresh(), chain);
+    return inspect.mock.calls.at(-1)![0];
+  };
+
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_ARC_NETWORK", "mainnet");
+    vi.stubEnv("NEXT_PUBLIC_INSPECT_CHAINS", "base,ethereum");
+    vi.stubEnv("BLOCKSCOUT_API_KEY", "proapi_test");
+    indexedExtrasFor.mockResolvedValue({ extraPools: [] });
+    inspect.mockImplementation(async (input) => {
+      await input.explorer?.token(input.address).catch(() => null);
+      return { degraded: false } as Report;
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it("switches the explorer off for the chain that answered it alone, says why, and asks again the next UTC day", async () => {
+    // As on 2026-12-11, on Blockscout's free plan: Ethereum reads, and Base answers 402.
+    explorerAnswers({ [BASE]: [402, JSON.stringify({ message: `Featured chain ${BASE} requires one of the following plans: Builder, Business, Pro` })] });
+    const before = budget().remaining();
+    expect(await inspected("ethereum")).toMatchObject({ explorer: expect.anything() });
+    // The inspection that meets the 402 had asked: its own findings say the explorer didn't answer.
+    expect(await inspected("base")).toMatchObject({ explorer: expect.anything() });
+    const base = await inspected("base");
+    expect(base).toMatchObject({ explorer: null, explorerSkipped: "The explorer wasn't asked: the Blockscout plan this site uses doesn't include Base." });
+    const ethereum = await inspected("ethereum");
+    expect(ethereum.explorer).not.toBeNull();
+    expect(ethereum.explorerSkipped).toBeUndefined();
+    expect(asked).toEqual([ETHEREUM, BASE, ETHEREUM]);
+    // One count for every chain, the 402 included.
+    expect(budget().remaining()).toBe(before - 3);
+
+    // The next UTC day: the count and the refusal start again, and Base is asked again.
+    const tomorrow = Date.now() + 24 * 60 * 60 * 1000;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(tomorrow);
+    try {
+      expect(budget().remaining()).toBe(budget().limit());
+      const nextDay = await inspected("base");
+      expect(nextDay.explorer).not.toBeNull();
+      expect(nextDay.explorerSkipped).toBeUndefined();
+      expect(asked.at(-1)).toBe(BASE);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("leaves Arc alone: its reads aren't counted, and a 402 on Arc refuses nothing", async () => {
+    explorerAnswers({ [ARC]: [402, JSON.stringify({ message: `Featured chain ${ARC} requires one of the following plans: Builder` })] });
+    const before = budget().remaining();
+    expect(await inspected("arc")).toMatchObject({ explorer: expect.anything() });
+    const arc = await inspected("arc");
+    expect(arc.explorer).not.toBeNull();
+    expect(arc.explorerSkipped).toBeUndefined();
+    expect(budget().refused(ARC)).toBeUndefined();
+    expect(budget().remaining()).toBe(before);
+    // ...and the other chains read as before.
+    const ethereum = await inspected("ethereum");
+    expect(ethereum.explorer).not.toBeNull();
+    expect(asked).toEqual([ARC, ARC, ETHEREUM]);
+    expect(budget().remaining()).toBe(before - 1);
   });
 });

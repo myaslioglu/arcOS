@@ -224,7 +224,8 @@ those routes answer 404, and Arc's are unchanged. What each chain reads, and wha
 - `INSPECT_EXPLORER_DAILY_BUDGET`, an optional plain RUNTIME value: the explorer calls each server instance may make in
   a UTC day for these chains. Left out, it is 300 ([OPERATIONS.md](OPERATIONS.md#the-inspectors-other-chains)).
 
-The explorer reads use the existing `BLOCKSCOUT_API_KEY`, by chain id; nothing new is needed for them.
+The explorer reads use the existing `BLOCKSCOUT_API_KEY`, by chain id; nothing new is needed for them. On Blockscout's
+free plan, though, Base has none; they take a paid plan ([INSPECTOR-CHAINS.md](INSPECTOR-CHAINS.md#where-the-reads-go)).
 
 ### Owner steps
 
