@@ -117,7 +117,11 @@ is of ArcOS alone.
   deploy code (ci.yml) and its emulator suite starts the Firestore emulator with it (emulator.yml), so a bump must pass
   both, `npm test -w @arcos/data` and `npm run test:emulator -w @arcos/data`. Also change the version in the
   `functions:artifacts:setpolicy` command of [OPERATIONS.md](OPERATIONS.md#setting-it-up) (a test in
-  `scripts/deploy-workflow.test.mjs` checks the two match).
+  `scripts/deploy-workflow.test.mjs` checks the two match). Its `overrides` pin `basic-ftp` and `tar` a major past what
+  the CLI declares: on a bump, check that the new version still uses them as checked
+  ([SECURITY.md](../SECURITY.md#tar-via-the-firebase-cli-in-toolsfirebase)), and drop one the CLI no longer needs. After
+  a change to `overrides`, run `npm update <package> --package-lock-only --ignore-scripts` in that folder first:
+  `npm install` keeps a version that is already locked.
 - **Google Cloud**: a workload identity provider that accepts tokens only from this repository's `production`
   environment, and a deployer service account with App Hosting Developer, Service Usage Consumer and Storage Bucket
   Viewer on the project, and Storage Object Creator on the bucket that holds uploaded source. It has no key. The same
