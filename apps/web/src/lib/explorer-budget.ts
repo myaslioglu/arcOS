@@ -48,11 +48,15 @@ export type DailyBudget = {
   remaining(): number;
   /** Counts one call. */
   spend(): void;
+  /** Today's UTC date (YYYY-MM-DD): the day a request sent now is counted on. */
+  day(): string;
   /**
    * Switches the explorer off for `chainId` until the UTC day ends: it answered that chain 402. A plan's refusal stands
-   * over any other, whichever of the two came back first, since a spent quota doesn't change what the plan covers.
+   * over any other, whichever of the two came back first, since a spent quota doesn't change what the plan covers. A
+   * refusal of a request sent on an earlier UTC day (`sentOn`) is dropped: Blockscout's daily counters start again at
+   * midnight too, so a 402 that comes back just after it says nothing about the new day.
    */
-  refuse(chainId: number, refusal: Refusal): void;
+  refuse(chainId: number, refusal: Refusal, sentOn?: string): void;
   /** Why the explorer refused `chainId` today, or undefined when it hasn't. */
   refused(chainId: number): Refusal | undefined;
 };
@@ -86,8 +90,13 @@ export function dailyBudget(limit: () => number = () => explorerDailyBudget(), n
       today();
       spent++;
     },
-    refuse: (chainId, refusal) => {
+    day: () => {
       today();
+      return day;
+    },
+    refuse: (chainId, refusal, sentOn) => {
+      today();
+      if (sentOn !== undefined && sentOn !== day) return;
       if (refusal === "plan" || !refusals.has(chainId)) refusals.set(chainId, refusal);
     },
     refused: (chainId) => {
@@ -145,9 +154,10 @@ async function refusalOf(res: Response): Promise<Refusal> {
 export function budgetedFetch(budget: DailyBudget, chainId: number, fetchFn: typeof fetch = fetch): typeof fetch {
   return async (input, init) => {
     if (budget.refused(chainId)) throw new Error("The explorer refused this chain earlier today.");
+    const sentOn = budget.day();
     budget.spend();
     const res = await fetchFn(input, init);
-    if (res.status === 402) budget.refuse(chainId, await refusalOf(res));
+    if (res.status === 402) budget.refuse(chainId, await refusalOf(res), sentOn);
     return res;
   };
 }

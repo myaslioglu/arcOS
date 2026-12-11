@@ -252,6 +252,38 @@ describe("budgetedFetch", () => {
     expect(budget.remaining()).toBe(2);
   });
 
+  it("refuses a chain on a 402 only, never on another error", async () => {
+    for (const status of [200, 400, 401, 403, 404, 429, 500, 502, 503]) {
+      const budget = dailyBudget(() => 5, () => NOON);
+      await budgetedFetch(budget, BASE.chainId, answering(status, () => CHAIN_NOT_IN_PLAN))(URL_OF(BASE.chainId, 1));
+      expect(budget.refused(BASE.chainId), String(status)).toBeUndefined();
+    }
+  });
+
+  it("starts the day again when refused() is the first thing asked after midnight", async () => {
+    let now = at("2026-12-11T23:59:30Z");
+    const budget = dailyBudget(() => 3, () => now);
+    await budgetedFetch(budget, BASE.chainId, answering(402, () => CHAIN_NOT_IN_PLAN))(URL_OF(BASE.chainId, 1));
+    now = at("2026-12-12T00:00:01Z");
+    // As budgetedFetch and explorerSkipReason ask it: refused() first, before anything else.
+    expect(budget.refused(BASE.chainId)).toBeUndefined();
+    expect(budget.remaining()).toBe(3);
+  });
+
+  it("drops a 402 that comes back after midnight for a request sent before it", async () => {
+    let now = at("2026-12-11T23:59:58Z");
+    const budget = dailyBudget(() => 5, () => now);
+    const lateQuota = (async () => {
+      now = at("2026-12-12T00:00:01Z");
+      return new Response("Payment Required", { status: 402 });
+    }) as typeof fetch;
+    const res = await budgetedFetch(budget, ETHEREUM.chainId, lateQuota)(URL_OF(ETHEREUM.chainId, 1));
+    expect(res.status).toBe(402);
+    // The quota it spoke of was yesterday's: Ethereum is asked again today.
+    expect(budget.refused(ETHEREUM.chainId)).toBeUndefined();
+    expect(explorerSkipReason(true, budget, ETHEREUM)).toBeUndefined();
+  });
+
   it("words why the explorer wasn't asked, in plain sentences", () => {
     expect(BUDGET_SPENT).toBe("The explorer wasn't asked: this server has used up today's explorer reads for chains other than Arc.");
     expect(BUDGET_OFF).toBe("The explorer wasn't asked: this server's explorer reads for chains other than Arc are switched off.");
