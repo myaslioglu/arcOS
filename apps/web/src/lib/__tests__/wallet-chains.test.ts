@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import * as circleChains from "@circle-fin/app-kit/chains";
 import { CHAINS } from "@arcos/chain";
 import { bridgeChainOptions } from "@/apps/bridge/chains";
 import { reportOnlyPolicy } from "../security-headers";
-import { destinationChains, walletChains } from "../wallet-chains";
+import { KIT, destinationChains, walletChains } from "../wallet-chains";
 
 const connectSrc = () =>
   reportOnlyPolicy()
@@ -11,6 +12,20 @@ const connectSrc = () =>
     .find((d) => d.startsWith("connect-src"))!
     .split(/\s+/)
     .slice(1);
+
+// providers/wagmi.ts loads wallet-chains.ts on every page, so it keeps its own copy of the three fields it needs from App
+// Kit's chain definitions instead of importing @circle-fin/app-kit/chains, which would bring App Kit's chain registry and
+// zod into every page. An App Kit bump that changes one of them (an RPC host, say) fails here, like the BridgeChain one.
+describe("KIT, the copy of App Kit's definitions", () => {
+  type Definition = { chain: string; chainId: number; rpcEndpoints: readonly string[] };
+  const installed = circleChains as unknown as Record<string, Definition | undefined>;
+
+  it.each(Object.keys(KIT))("matches the installed App Kit's %s: its id, chain id and RPC endpoints", (name) => {
+    const def = installed[name];
+    expect(def, name).toBeDefined();
+    expect(KIT[name as keyof typeof KIT]).toEqual({ chain: def!.chain, chainId: def!.chainId, rpcEndpoints: [...def!.rpcEndpoints] });
+  });
+});
 
 describe("destinationChains", () => {
   afterEach(() => vi.unstubAllEnvs());

@@ -3,7 +3,7 @@ import type { createViemAdapterFromProvider } from "@circle-fin/adapter-viem-v2"
 import { USDC_DECIMALS, activeNetwork } from "@arcos/chain";
 import { UserFacingError } from "@/lib/contract-error";
 import { chainForDomain, chainLabel, kitChainDefinition, type ChainId, type KitChainDefinition } from "./chains";
-import { STEP_UNKNOWN, describeStepError, type BridgeFailureSource } from "./session";
+import { STEP_UNKNOWN, describeStepError, sendMayHaveGoneOut, type BridgeFailureSource } from "./session";
 
 /**
  * Finishing a CCTP transfer from its burn transaction alone.
@@ -38,7 +38,7 @@ export function normalizeBurnHash(input: string): Hex | null {
   return TX_HASH.test(hash) ? (hash as Hex) : null;
 }
 
-/** The attestation service's hosts, as the installed kit names them (app-kit/index.mjs, lines ~14782-14783). */
+/** The attestation service's hosts, as the installed kit names them (app-kit/index.mjs, lines ~16965-16966). */
 const IRIS_MAINNET = "https://iris-api.circle.com";
 const IRIS_TESTNET = "https://iris-api-sandbox.circle.com";
 
@@ -211,18 +211,23 @@ export const FINISH_UNKNOWN_DESTINATION = "This transfer goes to a chain Bridge 
 export const FINISH_SERVICE_DOWN = "The bridge service didn't answer. Try again in a minute.";
 export const FINISH_ALREADY_DONE = (destLabel: string) => `This transfer was already delivered on ${destLabel}. Nothing to finish.`;
 export const FINISH_UNKNOWN = (destLabel: string) => `The mint on ${destLabel} didn't go through. Your USDC isn't lost: try again.`;
+export const FINISH_MAY_HAVE_GONE_OUT = (destLabel: string) =>
+  `The mint on ${destLabel} may have gone out. Check your wallet's activity or ${destLabel}'s explorer before you try again: finishing again first checks whether the transfer was delivered.`;
 
 /**
  * What a failed finish says, in the app's words and never the wallet's, the node's or the SDK's: a sentence this module
  * wrote (`FinishError`) as it is; a service failure its own sentence; a mint the wallet refused, a chain it didn't switch
  * to, or a gas shortfall on the destination chain, the sentence `describeStepError` gives a failed mint step for the same
- * error; anything else one generic sentence that says the USDC isn't lost.
+ * error; a mint App Kit can't say went out or not (`describeStepError`'s `sendMayHaveGoneOut`) its own sentence, which
+ * claims neither and says where to look; anything else one generic sentence that says the USDC isn't lost.
  */
 export function describeFinishFailure(err: unknown, dest: BridgeFailureSource): string {
   if (err instanceof UserFacingError) return err.message;
   if (err instanceof AttestationServiceError) return FINISH_SERVICE_DOWN;
   const sentence = describeStepError({ error: err }, dest);
-  return sentence === STEP_UNKNOWN ? FINISH_UNKNOWN(dest.label) : sentence;
+  if (sentence === STEP_UNKNOWN) return FINISH_UNKNOWN(dest.label);
+  if (sentence === sendMayHaveGoneOut(dest.label)) return FINISH_MAY_HAVE_GONE_OUT(dest.label);
+  return sentence;
 }
 
 /** The network the stored transfers belong to: an entry from the other network is never offered for finishing. */

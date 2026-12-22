@@ -106,8 +106,8 @@ const CIRCLE_CONNECT = [
   "https://polygon.publicnode.com", // App Kit's adapter: Polygon
   "https://polygon.drpc.org", // App Kit's adapter: Polygon, second endpoint
   "https://api.avax.network", // App Kit's adapter: Avalanche
-  // The same on testnet. App Kit's own definition of Arc Testnet still names the pre-launch host.
-  "https://rpc.testnet.arc.network", // App Kit's adapter: Arc Testnet
+  // The same on testnet. App Kit's own definition of Arc Testnet names rpc.testnet.arc.io since 1.18, which is in the
+  // list from @arcos/chain above (up to 1.17 it named the pre-launch host, rpc.testnet.arc.network).
   "https://ethereum-sepolia-rpc.publicnode.com", // App Kit's adapter: Ethereum Sepolia
   "https://sepolia.base.org", // App Kit's adapter: Base Sepolia
   "https://sepolia-rollup.arbitrum.io", // App Kit's adapter: Arbitrum Sepolia

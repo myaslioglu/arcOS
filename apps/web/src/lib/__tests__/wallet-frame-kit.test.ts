@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { classifyBridgeFailure } from "@/apps/bridge/session";
 import { classifySwapFailure } from "@/apps/swap/session";
 import { EMBEDDED_FRAME_MESSAGE, isEmbeddedFrameRefusal } from "../wallet-frame";
-import { refusedSend, stubNoNetwork } from "./fixtures/kit-send";
+import { refusedSend, refusedSwitch, stubNoNetwork } from "./fixtures/kit-send";
 
 const TEXT =
   "Request blocked: embedded frames are not allowed for this origin. For your security, 4rcos.com can't make this request from an embedded frame.";
@@ -35,5 +35,20 @@ describe("a refusal at the send, through Circle's own adapter", () => {
     const err = await refusedSend(() => ({ code: 4001, message: "User rejected the request." }));
     expect(isEmbeddedFrameRefusal(err)).toBe(false);
     expect(classifySwapFailure(err)).toBe("Cancelled.");
+  });
+});
+
+// The same refusal at the switch before a send, where nothing is sent. With withWalletWords its words reach the app in
+// every shape; on main a bare string or words under a cause lost them, and Swap and Bridge said their generic sentences.
+describe("a refusal at the chain switch, through Circle's own adapter", () => {
+  it.each([
+    ["an Error with no code", () => new Error(TEXT)],
+    ["a bare string", () => TEXT],
+    ["its words in a nested cause", () => new Error("Request failed", { cause: new Error(TEXT) })],
+  ])("is recognized from %s, and Swap and Bridge say to reload", async (_shape, refuse) => {
+    const err = await refusedSwitch(refuse);
+    expect(isEmbeddedFrameRefusal(err)).toBe(true);
+    expect(classifySwapFailure(err)).toBe(EMBEDDED_FRAME_MESSAGE);
+    expect(classifyBridgeFailure(err, "Check the explorer.")).toBe(EMBEDDED_FRAME_MESSAGE);
   });
 });

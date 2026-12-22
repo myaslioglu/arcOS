@@ -33,9 +33,9 @@ describe("feeRecipient", () => {
 // (referenced only in that function's own JSDoc example) isn't in the package's public export list
 // — see node_modules/@circle-fin/app-kit/index.d.ts's final `export { ... }` statement, which omits
 // it. USDC and EURC are both Circle-issued stablecoins at 6 decimals (confirmed for USDC by the
-// SDK's own `TokenInfo` example, index.d.ts ~line 1271: `{ name: 'USDC', symbol: 'USDC', decimals: 6
+// SDK's own `TokenInfo` example, index.d.ts ~line 1336: `{ name: 'USDC', symbol: 'USDC', decimals: 6
 // }`); cirBTC mirrors Bitcoin's 8-decimal convention, the same precision the SDK's own docs use for
-// the other BTC-pegged token it names, WBTC (index.d.ts ~line 9946: "await
+// the other BTC-pegged token it names, WBTC (index.d.ts ~line 10582: "await
 // getTokenDecimals('WBTC', ...) // 8").
 describe("SWAP_TOKEN_DECIMALS", () => {
   it("is 6 for USDC and EURC, 8 for cirBTC", () => {

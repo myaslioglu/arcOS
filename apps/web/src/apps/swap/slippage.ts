@@ -9,7 +9,7 @@ export const CIRBTC_SLIPPAGE_BPS = 100;
 /**
  * An explicit `slippageBps` for every pair Swap offers, instead of inheriting the SDK's own
  * `SwapConfig` default of 300 bps (3%) — too loose for a same-chain stablecoin swap on Arc. See
- * node_modules/@circle-fin/app-kit/index.d.ts ~line 17900: "Defaults to 300 BPS (3%)."
+ * node_modules/@circle-fin/app-kit/index.d.ts ~line 18754: "Defaults to 300 BPS (3%)."
  */
 export function slippageBpsFor(tokenIn: SwapToken, tokenOut: SwapToken): number {
   return tokenIn === "cirBTC" || tokenOut === "cirBTC" ? CIRBTC_SLIPPAGE_BPS : STABLE_SLIPPAGE_BPS;

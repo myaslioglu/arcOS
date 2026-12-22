@@ -259,26 +259,38 @@ Deliberate, documented exceptions to this project's "no high/critical `npm audit
   dependency entirely for the providers this app doesn't use. Re-run `npm audit --omit=dev` after
   removing it to confirm the override is no longer needed before deleting this section.
 
-### `zod` (via `@circle-fin/*` and `@reown/appkit-wallet`)
+### `zod` (via `@reown/appkit-wallet`)
 
 - **Advisory:** GHSA-mrhx-c7xc-m3w5 (`severity: high`): validating an oversized array, map or set can exhaust
-  memory (`handleArrayResult` in zod's v4 core). It is fixed in `zod 4.6.6`; no `3.x` release carries a patch. The flagged
-  range `<4.6.6` takes in `3.x`, which is what the Circle and Reown packages import, and that code path (`handleArrayResult`)
-  exists only in `zod/v4/core`, which nothing here imports; npm reports the packages all the same.
-- **Why there is no fix here:** every `@circle-fin/*` package pins `zod` at exactly `3.25.67` (their latest releases
-  too, `@circle-fin/app-kit 1.23.0` among them, checked 2026-11-24) and `@reown/appkit-wallet` pins `3.22.4`. A `zod`
-  override to `4.x` breaks Circle's v3 schemas: `z.function().returns(...)`, which its fee options use (still so in
-  `app-kit 1.23.0`), does not exist in `zod 4` (`z.function(...).returns is not a function`), and
-  `required_error`/`invalid_type_error` messages are dropped.
-  `viem`, `abitype` and `wagmi` are flagged only through `abitype`'s optional `zod` peer, which the app never imports (`abitype/zod` is a separate entry point).
-- **Exposure:** a visitor's own browser tab, on input the SDKs validate (the app's forms, their vendors' replies).
-- **Decided by:** the project owner, in chat, 2026-10-30, and again on 2026-11-24, by merging pull request #63, for the
-  renewal until 2026-12-29.
-- **Handled by:** an expiring entry in `scripts/audit-allowlist.json` (`runtime: true`, until 2026-12-29). Remove it
-  once the Circle packages move to a patched `zod` and the Reown copy is dealt with. That copy can't move by an
-  upgrade: `@walletconnect/ethereum-provider` stays at `2.21.8`, its last Apache-2.0 release (see `query-string`
-  below), which pins `@reown/appkit 1.7.8` and so `@reown/appkit-wallet 1.7.8` with its `zod 3.22.4`. It would need a
-  scoped override to a patched `zod`, checked on its own.
+  memory. It is fixed in `zod 4.6.6`; no `3.x` release carries a patch.
+- **Package:** `zod 3.22.4`, pinned exactly by `@reown/appkit-wallet 1.7.8`. That comes from
+  `@walletconnect/ethereum-provider 2.21.8`, its last Apache-2.0 release (see `query-string` below), through
+  `@reown/appkit 1.7.8`, so it can't move by an upgrade. The Circle packages moved to `zod ^4.6.6` themselves
+  (`@circle-fin/app-kit 1.24.2`), and the root copy's users (`eslint-plugin-react-hooks`, `zod-validation-error`,
+  `abitype`) take `4.x`.
+- **Override applied (root `package.json`):**
+  ```json
+  "overrides": { "@reown/appkit-wallet@1.7.8": { "zod": "4.6.7" } }
+  ```
+  The version the Circle packages resolve, pinned exactly, one major above what the package declares, as the `tar`
+  override is.
+- **Checked on 2026-12-22:** `@reown/appkit-wallet` uses zod in one module, `W3mFrameSchema`, which checks the messages
+  between the page and Reown's secure frame for email and social login. It calls `z.object`, `z.string` (with
+  `.email()` and `.startsWith()`), `z.number`, `z.boolean`, `z.array`, `z.literal`, `z.enum`, `z.optional`, `z.record`
+  with two arguments, `z.any`, `.nullable()`, `.optional()`, `.or()`, `.extend()` and `.parse()`, all of which zod 4
+  has; no `.default()`, error map or `z.function()`. Under the override the module imports in Node. 283 messages, every
+  event type, valid and broken, through both of its schemas (566 results) match `zod 3.22.4`'s except 13: zod 4's
+  email pattern (an apostrophe passes, a comma fails), `Infinity` refused as a number, and a missing key whose schema
+  is `z.any()` refused (an RPC request with no `params`, an RPC answer with no `payload`).
+- **Where it runs:** nowhere in this app. `@walletconnect/ethereum-provider` builds Reown's modal from
+  `@reown/appkit/core` with `features: { email: false, socials: false }`, and that client never imports
+  `@reown/appkit-wallet`'s main entry. The web build holds none of `W3mFrameSchema`'s code, and one copy of zod, 4.6.7.
+- **abitype:** the `abitype 1.0.8` copies under `@reown/*` and `@walletconnect/utils` declare an optional peer
+  `zod "^3 >=3.22.0"`, which the root `zod 4.6.7` doesn't meet. `npm ci` (npm 11.19.1 and npm 10) and `npm install`
+  pass without a warning; `npm ls zod` reports the root `zod` as invalid for them and exits 1. abitype uses zod only in
+  its `abitype/zod` entry, which nothing installed imports.
+- **Exit condition:** remove the override once nothing installs `@reown/appkit-wallet 1.7.8`, or its own `zod` is
+  `>= 4.6.6`. No allowlist entry is needed: the root audit reports nothing high or critical for `zod`.
 
 ### `tar` (via the Firebase CLI in `tools/firebase`)
 

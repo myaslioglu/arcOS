@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BalanceError, KitError, RateLimitError, type BridgeResult } from "@circle-fin/app-kit";
+import { BalanceError, KitError, RateLimitError, RpcError, type BridgeResult } from "@circle-fin/app-kit";
 import { GENERIC_TRANSACTION_ERROR } from "@/lib/contract-error";
 import { EMBEDDED_FRAME_MESSAGE } from "@/lib/wallet-frame";
 import {
@@ -8,6 +8,9 @@ import {
   describeStepError,
   describeWarning,
   createBridgeSession,
+  isSendOutcomeUnknown,
+  mintMayHaveGoneOut,
+  sendMayHaveGoneOut,
   initialBridgeSessionState,
   session,
   type BeforeUnloadTarget,
@@ -342,6 +345,23 @@ describe("classifyBridgeFailure", () => {
     );
   });
 
+  // adapter-viem-v2 1.20.7's word for a -32603 or -32000 at the send: the transaction may already have been broadcast.
+  it("says a send the kit can't vouch for may have gone out, naming the source chain when it is given", () => {
+    const unknown = new KitError({ ...RpcError.ENDPOINT_ERROR, recoverability: "FATAL", message: "The Base RPC endpoint failed while the transaction was being submitted; it may already have been broadcast." });
+    expect(isSendOutcomeUnknown(unknown)).toBe(true);
+    expect(classifyBridgeFailure(unknown, NOTE, { label: "Base", gasSymbol: "ETH" })).toBe(sendMayHaveGoneOut("Base"));
+    expect(classifyBridgeFailure(unknown, NOTE)).toBe(sendMayHaveGoneOut());
+    expect(sendMayHaveGoneOut()).toContain("the source chain's explorer");
+    for (const label of ["Base", undefined]) {
+      expect(sendMayHaveGoneOut(label)).toMatch(/may have gone out/);
+      expect(sendMayHaveGoneOut(label)).not.toMatch(/didn't go through|Cancelled|Rejected/);
+    }
+    // The same error marked RETRYABLE is the kit's ordinary RPC failure, before anything was sent.
+    const retryable = new KitError({ ...RpcError.ENDPOINT_ERROR, recoverability: "RETRYABLE", message: "RPC endpoint error on Base" });
+    expect(isSendOutcomeUnknown(retryable)).toBe(false);
+    expect(classifyBridgeFailure(retryable, NOTE)).toBe(`${GENERIC_TRANSACTION_ERROR} ${NOTE}`);
+  });
+
   it("keeps the generic sentence for a balance error when no source is given, and for an allowance shortfall", () => {
     const short = new KitError({ ...BalanceError.INSUFFICIENT_TOKEN, recoverability: "FATAL", message: "Insufficient USDC balance on Base" });
     expect(classifyBridgeFailure(short, NOTE)).toBe(`${GENERIC_TRANSACTION_ERROR} ${NOTE}`);
@@ -390,6 +410,30 @@ describe("describeStepError", () => {
     expect(describeStepError({ error: short }, ARC)).toMatch(/^Your wallet doesn't have enough USDC on Arc/);
     const noGas = new KitError({ ...BalanceError.INSUFFICIENT_GAS, recoverability: "FATAL", message: "Insufficient native token on Base to cover gas fees" });
     expect(describeStepError({ error: noGas }, { label: "Base", gasSymbol: "ETH" })).toMatch(/^Your wallet doesn't have enough ETH on Base/);
+  });
+
+  it("never reads the kit's own code as the wallet's: its RPC endpoint error is 4001, EIP-1193's 'user rejected'", () => {
+    const failed = new KitError({ ...RpcError.ENDPOINT_ERROR, recoverability: "RETRYABLE", message: "RPC endpoint error on Arc", cause: { trace: { rawError: { name: "TransactionExecutionError", code: -1, message: "An unknown RPC error occurred. Details: boom" } } } });
+    expect(failed.code).toBe(4001);
+    expect(describeStepError({ error: failed }, ARC)).toBe("This step didn't finish.");
+    const unknown = new KitError({ ...RpcError.ENDPOINT_ERROR, recoverability: "FATAL", message: "The Arc RPC endpoint failed while the transaction was being submitted; it may already have been broadcast.", cause: { trace: { rawError: { name: "InternalRpcError", code: -32603, message: "An internal error was received." } } } });
+    expect(describeStepError({ error: unknown }, ARC)).toBe(sendMayHaveGoneOut("Arc"));
+    expect(describeStepError({ name: "burn", error: unknown }, ARC)).toBe(sendMayHaveGoneOut("Arc"));
+    // The wallet's own 4001 under the kit's error still reads as a rejection.
+    const refused = new KitError({ ...RpcError.ENDPOINT_ERROR, recoverability: "RETRYABLE", message: "RPC endpoint error on Arc", cause: { trace: { rawError: { name: "UserRejectedRequestError", code: 4001, message: "User rejected the request." } } } });
+    expect(describeStepError({ error: refused }, ARC)).toBe("Rejected in your wallet.");
+  });
+
+  // The burn went out before a mint, and the transfer is listed under Finish a transfer: no "bridge again", no doubt about
+  // the burn.
+  it("words a mint the kit can't vouch for on its own: look on the destination chain, then finish the transfer", () => {
+    const unknown = new KitError({ ...RpcError.ENDPOINT_ERROR, recoverability: "FATAL", message: "The Base RPC endpoint failed while the transaction was being submitted; it may already have been broadcast." });
+    const sentence = describeStepError({ name: "mint", error: unknown }, { label: "Base", gasSymbol: "ETH" });
+    expect(sentence).toBe(mintMayHaveGoneOut("Base"));
+    expect(sentence).toBe(
+      "The mint on Base may have gone out. Check your wallet's activity or Base's explorer before you finish the transfer under Finish a transfer, which first checks whether it was delivered.",
+    );
+    expect(sentence).not.toMatch(/bridge again|If the burn|didn't go through|Rejected/);
   });
 
   it("trusts the SDK's own classification first: errorCategory 'user_rejected' needs no error object at all", () => {

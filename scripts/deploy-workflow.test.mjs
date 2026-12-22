@@ -869,9 +869,10 @@ describe("the Firestore tests in CI", () => {
 
   it("allows nothing in functions/deploy, and nothing as a runtime dependency except in tools/firebase and the named exceptions", () => {
     const allowlist = JSON.parse(read("scripts/audit-allowlist.json"));
-    // The runtime exception outside tools/firebase, in SECURITY.md: zod GHSA-mrhx-c7xc-m3w5, which has no 3.x patch and
-    // whose 4.x breaks @circle-fin/* ("zod"). It expires; the test names it so no other runtime entry slips in.
-    const named = { "GHSA-mrhx-c7xc-m3w5": "zod" };
+    // A runtime exception outside tools/firebase is named here by id and package, and in SECURITY.md, so no other
+    // runtime entry slips in. There is none now: the last one, zod GHSA-mrhx-c7xc-m3w5, went when App Kit 1.24 moved to
+    // zod 4 and the Reown copy got its scoped override.
+    const named = {};
     for (const entry of allowlist) {
       expect(entry.paths ?? ["."]).not.toContain("functions/deploy");
       const rootRuntime = entry.runtime && !(entry.paths ?? ["."]).every((p) => p === "tools/firebase");
