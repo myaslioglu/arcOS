@@ -3,7 +3,7 @@ import { InputError, KitError, RateLimitError, RpcError } from "@circle-fin/app-
 import { classifyBridgeFailure } from "@/apps/bridge/session";
 import { classifySwapFailure } from "@/apps/swap/session";
 import { GENERIC_TRANSACTION_ERROR } from "../contract-error";
-import { isKitCancellation } from "../kit-errors";
+import { isKitCancellation, walletWords, withWalletWords } from "../kit-errors";
 import { refusedSend, stubNoNetwork } from "./fixtures/kit-send";
 
 const SWAP_UNKNOWN = "The swap didn't finish. It may still have gone through, so check your wallet's activity before trying again.";
@@ -52,7 +52,7 @@ describe("isKitCancellation", () => {
     expect(isKitCancellation(rpcEndpointError(hostile))).toBe(false);
   });
 
-  it("answers no, never throws, for an error that loops (the kit's own check would throw on it)", () => {
+  it("answers no, never throws, for an error that loops", () => {
     const looped: Record<string, unknown> = { message: "boom" };
     looped.self = looped;
     expect(isKitCancellation(looped)).toBe(false);
@@ -87,5 +87,72 @@ describe("a failed send through Circle's own adapter", () => {
     expect(isKitCancellation(err)).toBe(true);
     expect(classifySwapFailure(err)).toBe("Cancelled.");
     expect(classifyBridgeFailure(err, NOTE)).toBe("Cancelled.");
+  });
+});
+
+describe("walletWords", () => {
+  it("turns a bare string into an Error with those words", () => {
+    const err = walletWords("User rejected the request.");
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toBe("User rejected the request.");
+  });
+
+  it("folds words under the cause into the message, keeping the original as the cause", () => {
+    const original = new Error("Request failed", { cause: new Error("User rejected the request.") });
+    const err = walletWords(original) as Error;
+    expect(err.message).toBe("Request failed: User rejected the request.");
+    expect(err.cause).toBe(original);
+    expect((walletWords(new Error("", { cause: "blocked" })) as Error).message).toBe("blocked");
+  });
+
+  it("leaves alone an error with a code, one with nothing to add, and anything that isn't an error", () => {
+    const coded = { code: 4001, message: "User rejected the request.", cause: new Error("more words") };
+    expect(walletWords(coded)).toBe(coded);
+    const codedError = Object.assign(new Error("Request failed", { cause: new Error("nested") }), { code: -32603 });
+    expect(walletWords(codedError)).toBe(codedError);
+    const plain = new Error("boom");
+    expect(walletWords(plain)).toBe(plain);
+    const repeated = new Error("Request failed: boom", { cause: new Error("boom") });
+    expect(walletWords(repeated)).toBe(repeated);
+    const silent = {};
+    expect(walletWords(silent)).toBe(silent);
+    for (const value of [undefined, null, 42]) expect(walletWords(value)).toBe(value);
+  });
+
+  it("stops on a cause chain that loops, and never throws on a hostile error", () => {
+    const looped: { message: string; cause?: unknown } = { message: "Request failed" };
+    looped.cause = { message: "User rejected the request.", cause: looped };
+    expect((walletWords(looped) as Error).message).toBe("Request failed: User rejected the request.");
+    const hostile = new Proxy({}, { has: () => { throw new Error("no"); }, get: () => { throw new Error("no"); } });
+    expect(walletWords(hostile)).toBe(hostile);
+  });
+});
+
+describe("withWalletWords", () => {
+  it("passes requests and answers through, on the provider itself", async () => {
+    const calls: unknown[][] = [];
+    const provider = {
+      tag: "wallet",
+      request(this: { tag: string }, ...args: unknown[]) {
+        calls.push([this.tag, ...args]);
+        return Promise.resolve("0x1");
+      },
+      on(this: { tag: string }) {
+        return this.tag;
+      },
+    };
+    const wrapped = withWalletWords(provider);
+    await expect(wrapped.request({ method: "eth_chainId" }, { retryCount: 0 })).resolves.toBe("0x1");
+    expect(calls).toEqual([["wallet", { method: "eth_chainId" }, { retryCount: 0 }]]);
+    expect(wrapped.on()).toBe("wallet");
+    expect(wrapped.tag).toBe("wallet");
+  });
+
+  it("re-throws a refusal through walletWords", async () => {
+    const coded = { code: 4001, message: "User rejected the request." };
+    const provider = { request: async ({ method }: { method: string }) => { throw method === "a" ? "User rejected the request." : coded; } };
+    const wrapped = withWalletWords(provider);
+    await expect(wrapped.request({ method: "a" })).rejects.toThrow(new Error("User rejected the request."));
+    await expect(wrapped.request({ method: "b" })).rejects.toBe(coded);
   });
 });

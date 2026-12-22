@@ -2,6 +2,7 @@ import { getAddress, isAddress, type EIP1193Provider } from "viem";
 import type { Connector } from "wagmi";
 import { createViemAdapterFromProvider } from "@circle-fin/adapter-viem-v2";
 import { formatUsdc, parseUsdc, activeNetwork, type Address } from "@arcos/chain";
+import { withWalletWords } from "./kit-errors";
 
 export const ARC_CHAIN_NAME: "Arc" | "Arc_Testnet" = activeNetwork() === "mainnet" ? "Arc" : "Arc_Testnet";
 export const SWAP_FEE_BPS = 20;
@@ -16,9 +17,9 @@ export const SWAP_TOKENS = ["USDC", "EURC", "cirBTC"] as const;
  * (referenced only in that function's own JSDoc example) isn't in the package's public export list
  * — see node_modules/@circle-fin/app-kit/index.d.ts's closing `export { ... }` statement, which
  * omits it. USDC and EURC are both Circle-issued stablecoins at 6 decimals (confirmed for USDC by
- * the SDK's own `TokenInfo` example, index.d.ts ~line 1271: `{ name: 'USDC', symbol: 'USDC',
+ * the SDK's own `TokenInfo` example, index.d.ts ~line 1336: `{ name: 'USDC', symbol: 'USDC',
  * decimals: 6 }`); cirBTC mirrors Bitcoin's 8-decimal convention, the same precision the SDK's own
- * docs use for the other BTC-pegged token it names, WBTC (index.d.ts ~line 9946: "await
+ * docs use for the other BTC-pegged token it names, WBTC (index.d.ts ~line 10582: "await
  * getTokenDecimals('WBTC', ...) // 8").
  */
 export const SWAP_TOKEN_DECIMALS: Record<(typeof SWAP_TOKENS)[number], number> = {
@@ -49,6 +50,13 @@ export function bridgeFee(amount: string): string {
 
 /** Wraps the active wagmi connector's EIP-1193 provider in a Circle App Kit viem adapter. */
 export async function adapterFor(connector: Connector) {
-  const provider = (await connector.getProvider()) as EIP1193Provider;
-  return createViemAdapterFromProvider({ provider });
+  return adapterForProvider((await connector.getProvider()) as EIP1193Provider);
+}
+
+/**
+ * The adapter Swap, Bridge and Finish use, over a wallet's EIP-1193 provider: Circle's viem adapter, given the provider
+ * through `withWalletWords` (lib/kit-errors.ts), so a refusal keeps the words that pick the app's sentence for it.
+ */
+export function adapterForProvider(provider: EIP1193Provider) {
+  return createViemAdapterFromProvider({ provider: withWalletWords(provider) });
 }

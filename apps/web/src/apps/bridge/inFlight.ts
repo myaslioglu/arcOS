@@ -4,7 +4,7 @@ import type { BridgeStep } from "@circle-fin/app-kit";
  * transfer on a non-CCTP path. An approval succeeding doesn't count: it only grants an allowance,
  * nothing has moved yet. Matched case-insensitively and by substring because `BridgeStep.name` is a
  * free-form string, not a typed enum — the SDK's own `CCTPV2Actions` keys
- * (node_modules/@circle-fin/app-kit/index.d.ts ~lines 14901-14934) are lowercase ('burn', 'mint',
+ * (node_modules/@circle-fin/app-kit/index.d.ts ~lines 15523-15555) are lowercase ('burn', 'mint',
  * 'approve'), while the interface's own doc comment illustrates them capitalized ("Burn"), so the
  * exact runtime casing isn't guaranteed either way. */
 const SOURCE_LEG_KEYWORDS = ["burn", "send", "transfer"];

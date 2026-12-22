@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, vi } from "vitest";
-import { createViemAdapterFromProvider, resolveChainIdentifier } from "@circle-fin/adapter-viem-v2";
+import type { EIP1193Provider } from "viem";
+import { resolveChainIdentifier } from "@circle-fin/adapter-viem-v2";
+import { adapterForProvider } from "../../appkit";
 
-// Circle's own adapter, the one lib/appkit.ts builds for Swap and Bridge, driven by a provider that answers what a
-// send needs and refuses the send itself. The send is a plain value transfer: it takes the same execute path to the
-// wallet as Swap's and Bridge's contract calls, and makes no network request (a contract call reads the chain first).
-// A test that uses it calls `stubNoNetwork()`, so a request would fail it loudly.
+// Circle's own adapter, built the way lib/appkit.ts builds it for Swap and Bridge (`adapterForProvider`), driven by a
+// provider that answers what a send needs and refuses the send itself. The send is a plain value transfer: it takes the
+// same execute path to the wallet as Swap's and Bridge's contract calls, and makes no network request (a contract call
+// reads the chain first). A test that uses it calls `stubNoNetwork()`, so a request would fail it loudly.
 
 const ACCOUNT = "0x00000000000000000000000000000000000000a1";
 const TO = "0x00000000000000000000000000000000000000f1";
@@ -20,8 +22,7 @@ export function stubNoNetwork(): void {
   });
 }
 
-type AdapterProvider = Parameters<typeof createViemAdapterFromProvider>[0]["provider"];
-type PrepareParams = Parameters<Awaited<ReturnType<typeof createViemAdapterFromProvider>>["prepare"]>[0];
+type PrepareParams = Parameters<Awaited<ReturnType<typeof adapterForProvider>>["prepare"]>[0];
 
 /** The error the adapter throws when the wallet answers the send with `refuse()`. It fails the test if the send never
  * reached the wallet, so a control can't pass on an error thrown earlier (a validation failure, say). */
@@ -42,7 +43,7 @@ export async function refusedSend(refuse: () => unknown): Promise<unknown> {
     on() {},
     removeListener() {},
   };
-  const adapter = await createViemAdapterFromProvider({ provider: provider as unknown as AdapterProvider });
+  const adapter = await adapterForProvider(provider as unknown as EIP1193Provider);
   let failure: unknown = undefined;
   try {
     const prepared = await adapter.prepare({ address: TO, value: 1n } as unknown as PrepareParams, { chain });

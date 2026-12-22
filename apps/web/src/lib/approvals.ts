@@ -75,8 +75,8 @@ export const UNLIMITED = 2n ** 255n;
 
 /**
  * Circle App Kit's adapter contract: the spender Swap's approvals and permits name, since Swap has no router of its
- * own. From @circle-fin/app-kit 1.15.2 (ADAPTER_CONTRACT_EVM_MAINNET / ADAPTER_CONTRACT_EVM_TESTNET, used as the
- * chain's `kitContracts.adapter` by the stablecoin swap provider).
+ * own. From @circle-fin/app-kit 1.15.2, unchanged in 1.24.2 (ADAPTER_CONTRACT_EVM_MAINNET / ADAPTER_CONTRACT_EVM_TESTNET,
+ * used as the chain's `kitContracts.adapter` by the stablecoin swap provider).
  */
 export const SWAP_ADAPTER: Record<NetworkId, Address> = {
   mainnet: "0x7FB8c7260b63934d8da38aF902f87ae6e284a845",

@@ -258,7 +258,7 @@ function Form() {
   const canSubmit = !busy && !!connector && normalized !== null && issue === null;
 
   // Whether the failed step's own error is one the SDK considers worth retrying — per the SDK's
-  // documented pattern (node_modules/@circle-fin/app-kit/index.d.ts ~line 32714): find the step that
+  // documented pattern (node_modules/@circle-fin/app-kit/index.d.ts ~line 38118): find the step that
   // recorded an error and ask isRetryableError about that error, not about the result as a whole.
   const failedStep = evidence?.steps.find((s) => s.state === "error" && s.error);
   const canRetry =

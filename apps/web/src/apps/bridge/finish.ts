@@ -38,7 +38,7 @@ export function normalizeBurnHash(input: string): Hex | null {
   return TX_HASH.test(hash) ? (hash as Hex) : null;
 }
 
-/** The attestation service's hosts, as the installed kit names them (app-kit/index.mjs, lines ~14782-14783). */
+/** The attestation service's hosts, as the installed kit names them (app-kit/index.mjs, lines ~16965-16966). */
 const IRIS_MAINNET = "https://iris-api.circle.com";
 const IRIS_TESTNET = "https://iris-api-sandbox.circle.com";
 

@@ -28,7 +28,9 @@ type KitTrace = { rawError?: unknown; originalError?: unknown };
  *   its `shortMessage` can hold a contract's own revert reason.
  * - **Circle's App Kit** keeps the error it wraps under `cause.trace.rawError` (a send the wallet refused; with no
  *   code, the kit calls it an RPC endpoint error), under `rawError`, or under `cause.trace.originalError`, so the
- *   walk follows those too.
+ *   walk follows those too. Since App Kit 1.23.1 `cause.trace.rawError` is a compact `{ name, message, code? }`; a
+ *   refusal that came as a bare string, or with its words under a `cause`, keeps them in that message through
+ *   `withWalletWords` (lib/kit-errors.ts).
  */
 export function isEmbeddedFrameRefusal(error: unknown): boolean {
   const seen = new Set<unknown>();
