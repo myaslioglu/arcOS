@@ -105,7 +105,7 @@ describe("walletWords", () => {
     expect((walletWords(new Error("", { cause: "blocked" })) as Error).message).toBe("blocked");
   });
 
-  it("leaves alone an error with a code, one with nothing to add, and anything that isn't an error", () => {
+  it("leaves alone an error with a code, a viem error, one with nothing to add, and anything that isn't an error", () => {
     const coded = { code: 4001, message: "User rejected the request.", cause: new Error("more words") };
     expect(walletWords(coded)).toBe(coded);
     const codedError = Object.assign(new Error("Request failed", { cause: new Error("nested") }), { code: -32603 });
@@ -116,6 +116,8 @@ describe("walletWords", () => {
     expect(walletWords(repeated)).toBe(repeated);
     const silent = {};
     expect(walletWords(silent)).toBe(silent);
+    const viemError = Object.assign(new Error("HTTP request failed.", { cause: new Error("fetch failed") }), { shortMessage: "HTTP request failed." });
+    expect(walletWords(viemError)).toBe(viemError);
     for (const value of [undefined, null, 42]) expect(walletWords(value)).toBe(value);
   });
 

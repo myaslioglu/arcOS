@@ -89,14 +89,15 @@ export function withWalletWords<P extends RequestProvider>(provider: P): P {
 /**
  * A wallet's refusal as the adapter should see it. A bare string becomes an `Error` with that message. An error with no
  * `code` whose `cause` chain holds words its own message doesn't becomes an `Error` whose message holds them all, joined
- * by ": ", with the original as its `cause`. Anything else is returned as it is, every error with a `code` among them:
- * EIP-1193's numbered errors, which viem and the kit read by their code. Never throws: an error whose properties can't
- * be read is returned as it is.
+ * by ": ", with the original as its `cause`. Anything else is returned as it is: every error with a `code` (EIP-1193's
+ * numbered errors, which viem and the kit read by their code), and a viem error (one with a `shortMessage`), which viem
+ * passes on as it is. Never throws: an error whose properties can't be read is returned as it is.
  */
 export function walletWords(err: unknown): unknown {
   try {
     if (typeof err === "string") return new Error(err);
     if (typeof err !== "object" || err === null || "code" in err) return err;
+    if (typeof (err as { shortMessage?: unknown }).shortMessage === "string") return err;
     const words: string[] = [];
     const seen = new Set<unknown>();
     let current: unknown = err;

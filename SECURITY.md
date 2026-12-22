@@ -286,9 +286,9 @@ Deliberate, documented exceptions to this project's "no high/critical `npm audit
   `@reown/appkit/core` with `features: { email: false, socials: false }`, and that client never imports
   `@reown/appkit-wallet`'s main entry. The web build holds none of `W3mFrameSchema`'s code, and one copy of zod, 4.6.7.
 - **abitype:** the `abitype 1.0.8` copies under `@reown/*` and `@walletconnect/utils` declare an optional peer
-  `zod "^3 >=3.22.0"`, which the root `zod 4.6.7` doesn't meet. `npm ci` and `npm install` pass without a warning;
-  `npm ls zod` reports the copy as invalid and exits 1. abitype uses zod only in its `abitype/zod` entry, which nothing
-  installed imports.
+  `zod "^3 >=3.22.0"`, which the root `zod 4.6.7` doesn't meet. `npm ci` (npm 11.19.1 and npm 10) and `npm install`
+  pass without a warning; `npm ls zod` reports the root `zod` as invalid for them and exits 1. abitype uses zod only in
+  its `abitype/zod` entry, which nothing installed imports.
 - **Exit condition:** remove the override once nothing installs `@reown/appkit-wallet 1.7.8`, or its own `zod` is
   `>= 4.6.6`. No allowlist entry is needed: the root audit reports nothing high or critical for `zod`.
 
