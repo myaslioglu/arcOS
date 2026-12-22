@@ -3,6 +3,7 @@ import {
   QUOTE_NOT_REUSED_WARNING_CODE,
   SPEED_DOWNGRADED_WARNING_CODE,
   isBalanceError,
+  isKitError,
   isRateLimitError,
   type BridgeResult,
   type BridgeStep,
@@ -97,6 +98,7 @@ export function bridgeSessionReducer(state: BridgeSessionState, action: BridgeSe
  *   and only a reload helps (lib/wallet-frame.ts).
  * - A cancellation and a rate limit keep their own sentences.
  * - Not enough USDC or gas on the source chain gets a sentence that names the chain (`source`), when the caller passes it.
+ * - A send App Kit can't say went out or not (`isSendOutcomeUnknown`) gets `sendMayHaveGoneOut`, which claims neither.
  * - Anything else gets `GENERIC_TRANSACTION_ERROR`, never the error's own text: like every other wallet, RPC or SDK
  *   error this app shows, it can carry internal detail or a URL.
  */
@@ -108,6 +110,7 @@ export function classifyBridgeFailure(err: unknown, note: string, source?: Bridg
     const message = balanceFailureMessage(err.code, source);
     if (message) return message;
   }
+  if (isSendOutcomeUnknown(err)) return sendMayHaveGoneOut(source?.label);
   return `${GENERIC_TRANSACTION_ERROR} ${note}`;
 }
 
@@ -220,8 +223,13 @@ export const session = createBridgeSession();
  * - the SDK says the visitor rejected it (`errorCategory: "user_rejected"`);
  * - the wallet took the page for an embedded frame (`EMBEDDED_FRAME_MESSAGE`);
  * - the wallet didn't switch to the step's chain: the adapter's "Failed to switch to chain" wrapper, or code 4902;
- * - the visitor rejected the request: the kit's own cancellation check, or EIP-1193's 4001 anywhere in the chain;
+ * - the visitor rejected the request: the kit's own cancellation check, or EIP-1193's 4001 from the wallet anywhere in
+ *   the chain. A code on an error the kit made is the kit's own number (its RPC endpoint error is 4001 too), never the
+ *   wallet's;
  * - not enough USDC (9001) or gas (9002) on that chain, worded by `balanceFailureMessage`;
+ * - a send App Kit can't say went out or not (`isSendOutcomeUnknown`): `mintMayHaveGoneOut` for a mint (a step whose
+ *   `name` says mint, as the window's `stepChain` reads it), `sendMayHaveGoneOut` for any other step. Neither claims
+ *   the transaction went out or didn't;
  * - anything else: one generic sentence.
  *
  * `chain` is where the step ran: the source for an approval or a burn, the destination for a mint.
@@ -229,13 +237,16 @@ export const session = createBridgeSession();
  * This runs during render, so it never throws: an error object whose `code`, `message` or `type` getter throws (the
  * kit's guards read those) gets the generic sentence.
  */
-export function describeStepError(step: Pick<BridgeStep, "error" | "errorMessage" | "errorCategory">, chain: BridgeFailureSource): string {
+export function describeStepError(
+  step: Pick<BridgeStep, "error" | "errorMessage" | "errorCategory"> & { name?: string },
+  chain: BridgeFailureSource,
+): string {
   try {
     if (step.errorCategory === "user_rejected") return STEP_REJECTED;
     const err = step.error ?? step.errorMessage;
     if (isEmbeddedFrameRefusal(err)) return EMBEDDED_FRAME_MESSAGE;
     const nodes = errorChain(err);
-    const codes = nodes.map((n) => (typeof n === "object" && n !== null ? (n as { code?: unknown }).code : undefined));
+    const codes = nodes.map((n) => (typeof n === "object" && n !== null && !isKitOwn(n) ? (n as { code?: unknown }).code : undefined));
     const words = nodes.map((n) => (typeof n === "string" ? n : textOf(n))).join(" ");
     if (codes.includes(4902) || SWITCH_REFUSED.test(words)) return `Your wallet didn't switch to ${chain.label}.`;
     if (codes.includes(4001) || isKitCancellation(err)) return STEP_REJECTED;
@@ -243,6 +254,7 @@ export function describeStepError(step: Pick<BridgeStep, "error" | "errorMessage
       const message = balanceFailureMessage(err.code, chain);
       if (message) return message;
     }
+    if (isSendOutcomeUnknown(err)) return /mint/i.test(step.name ?? "") ? mintMayHaveGoneOut(chain.label) : sendMayHaveGoneOut(chain.label);
     return STEP_UNKNOWN;
   } catch {
     return STEP_UNKNOWN;
@@ -252,6 +264,53 @@ export function describeStepError(step: Pick<BridgeStep, "error" | "errorMessage
 const STEP_REJECTED = "Rejected in your wallet.";
 /** The generic step sentence; exported so finish.ts can tell it from a specific one and word its own generic case. */
 export const STEP_UNKNOWN = "This step didn't finish.";
+
+/**
+ * What Bridge says for a send App Kit can't say went out or not. It claims neither: it says where to look before the
+ * visitor bridges again, and how to finish the transfer if the burn did go out. Such a burn isn't in the list under
+ * Finish a transfer, since the kit had no hash for it, so the visitor pastes it there. `label` is the chain the
+ * transaction was sent on. Exported so finish.ts can tell it from the other sentences and word its own.
+ */
+export function sendMayHaveGoneOut(label?: string): string {
+  const explorer = label ? `${label}'s explorer` : "the source chain's explorer";
+  return `This transaction may have gone out. Check your wallet's activity or ${explorer} before you bridge again. If the burn went out, paste its hash under Finish a transfer to finish it.`;
+}
+
+/**
+ * What Bridge's step list says for a mint App Kit can't say went out or not. The burn before it went out, so the
+ * transfer is listed under Finish a transfer (./unfinished): the sentence points there, after a look at the destination
+ * chain, since finishing first checks whether the transfer was delivered. `label` is the destination chain.
+ */
+export function mintMayHaveGoneOut(label: string): string {
+  return `The mint on ${label} may have gone out. Check your wallet's activity or ${label}'s explorer before you finish the transfer under Finish a transfer, which first checks whether it was delivered.`;
+}
+
+/**
+ * Whether App Kit says a send's outcome is unknown: its RPC endpoint error marked FATAL, which adapter-viem-v2 (1.20.7
+ * on) raises for a -32603 or -32000 at the send, since a wallet or node can answer so after it broadcast the
+ * transaction ("it may already have been broadcast"). Never throws: an error that can't be read is no.
+ */
+export function isSendOutcomeUnknown(err: unknown): boolean {
+  try {
+    return errorChain(err).some(
+      (n) =>
+        isKitOwn(n) &&
+        (n as { name?: unknown }).name === "RPC_ENDPOINT_ERROR" &&
+        (n as { recoverability?: unknown }).recoverability === "FATAL",
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether an error is one App Kit made rather than the wallet's or the node's: its `code` is then the kit's own number.
+ * `isKitError` reads the brand every copy of the kit stamps; the name is the RPC endpoint error's, as lib/kit-errors.ts
+ * reads it.
+ */
+function isKitOwn(node: unknown): boolean {
+  return isKitError(node) || (typeof node === "object" && node !== null && (node as { name?: unknown }).name === "RPC_ENDPOINT_ERROR");
+}
 
 /**
  * What a `BridgeResult`'s warning says, by its code: the two the installed App Kit defines get a sentence of their own,

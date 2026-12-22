@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { InputError, KitError, RateLimitError, RpcError } from "@circle-fin/app-kit";
-import { classifyBridgeFailure } from "@/apps/bridge/session";
+import { classifyBridgeFailure, sendMayHaveGoneOut } from "@/apps/bridge/session";
 import { classifySwapFailure } from "@/apps/swap/session";
 import { GENERIC_TRANSACTION_ERROR } from "../contract-error";
 import { isKitCancellation, walletWords, withWalletWords } from "../kit-errors";
-import { refusedSend, stubNoNetwork } from "./fixtures/kit-send";
+import { refusedSend, refusedSwitch, stubNoNetwork } from "./fixtures/kit-send";
 
 const SWAP_UNKNOWN = "The swap didn't finish. It may still have gone through, so check your wallet's activity before trying again.";
 const NOTE = "Check the explorer.";
@@ -87,6 +87,45 @@ describe("a failed send through Circle's own adapter", () => {
     expect(isKitCancellation(err)).toBe(true);
     expect(classifySwapFailure(err)).toBe("Cancelled.");
     expect(classifyBridgeFailure(err, NOTE)).toBe("Cancelled.");
+  });
+
+  // adapter-viem-v2 1.20.7 makes these a FATAL RPC_ENDPOINT_ERROR: the wallet or node may answer so after it broadcast.
+  it.each([
+    ["a -32603", () => ({ code: -32603, message: "Internal JSON-RPC error." })],
+    ["a -32000", () => ({ code: -32000, message: "header not found" })],
+  ])("is no cancellation after %s at the send, which may have gone out: Swap and Bridge say so", async (_code, refuse) => {
+    const err = await refusedSend(refuse);
+    expect(isKitCancellation(err)).toBe(false);
+    expect(classifySwapFailure(err)).toBe(SWAP_UNKNOWN);
+    expect(classifyBridgeFailure(err, NOTE, { label: "Arc Testnet", gasSymbol: "USDC" })).toBe(sendMayHaveGoneOut("Arc Testnet"));
+  });
+});
+
+// The switch to another chain before a send. Nothing is sent there, so the wallet's words decide: a refusal reads as
+// "Cancelled." however the wallet words it. On main (no withWalletWords) a bare string or words under a cause read as
+// Swap's "may still have gone through" and Bridge's generic sentence here.
+describe("a refused chain switch through Circle's own adapter", () => {
+  stubNoNetwork();
+
+  it.each([
+    ["as a bare string", () => "User rejected the request."],
+    ["with its words in a nested cause", () => new Error("Request failed", { cause: new Error("User rejected the request.") })],
+    ["under code 4001", () => ({ code: 4001, message: "User rejected the request." })],
+  ])("is a cancellation when the wallet refused %s", async (_shape, refuse) => {
+    const err = await refusedSwitch(refuse);
+    expect(isKitCancellation(err)).toBe(true);
+    expect(classifySwapFailure(err)).toBe("Cancelled.");
+    expect(classifyBridgeFailure(err, NOTE)).toBe("Cancelled.");
+  });
+
+  it.each([
+    ["a failure", () => new Error("boom")],
+    ["an unknown chain", () => ({ code: 4902, message: "Unrecognized chain ID" })],
+  ])("is no cancellation after %s: Swap hedges and Bridge says it didn't go through", async (_cause, refuse) => {
+    const err = await refusedSwitch(refuse);
+    expect(isKitCancellation(err)).toBe(false);
+    expect(classifySwapFailure(err)).toBe(SWAP_UNKNOWN);
+    expect(classifyBridgeFailure(err, NOTE)).toBe(`${GENERIC_TRANSACTION_ERROR} ${NOTE}`);
   });
 });
 
