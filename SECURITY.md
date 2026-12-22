@@ -134,6 +134,10 @@ and a nonce is made for each request, which would make every page render on the 
 served as a static file. So the policy keeps every other host's script out, but not an inline one: a known gap that
 nonces or hashes would close.
 
+`script-src` allows no eval. zod 4, which Circle's App Kit validates with in Swap and Bridge, would use `new Function` and
+so raise a report from every visitor who opens them; `apps/web/src/lib/zod-jitless.ts` turns that off before App Kit
+loads, and an end-to-end test checks that Swap and Bridge raise no violation.
+
 ## Event counts
 
 The site counts a few things itself, so its maker can see whether they are used: an inspection run, a proof-page share,

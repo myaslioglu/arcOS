@@ -35,6 +35,8 @@ function answer({ id, method, params }: RpcRequest) {
       return { jsonrpc: "2.0", id, result: hex(NATIVE_BALANCE) };
     case "eth_blockNumber":
       return { jsonrpc: "2.0", id, result: hex(1_000_000) };
+    case "eth_gasPrice":
+      return { jsonrpc: "2.0", id, result: hex(20_000_000_000) };
     case "eth_call": {
       const { data } = (params?.[0] ?? {}) as { data?: Hex };
       if (!data) break;
@@ -162,6 +164,63 @@ test.describe("Bridge", () => {
     await field.fill(burn);
     await expect(bridge.getByText("That isn't a transaction hash: 0x and 64 hex characters.")).toBeHidden();
     await expect(finish).toBeEnabled();
+  });
+});
+
+// The full content security policy is report-only (apps/web/src/lib/security-headers.ts): a violation breaks nothing, but
+// every visitor's browser posts it to /api/csp-report, where it would hide a real one. zod 4, which Circle's App Kit
+// validates with, probes `new Function` unless apps/web/src/lib/zod-jitless.ts has turned that off before App Kit loads.
+test.describe("content security policy", () => {
+  const violations = (page: Page) => page.evaluate(() => (window as unknown as { cspViolations: string[] }).cspViolations);
+
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      const seen: string[] = [];
+      (window as unknown as { cspViolations: string[] }).cspViolations = seen;
+      document.addEventListener("securitypolicyviolation", (e) => seen.push(`${e.effectiveDirective} ${e.blockedURI} (${e.disposition})`));
+    });
+    // Nothing leaves the machine. Circle's service is answered here: an estimate that echoes the request, and an empty
+    // answer to the rest (App Kit's own event log).
+    await page.route(/^https:/, (route) => route.abort());
+    await page.route("https://api.circle.com/**", async (route) => {
+      const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
+      const request = route.request();
+      if (request.method() !== "POST" || !request.url().endsWith("/stablecoinKits/swap")) return route.fulfill({ status: 204, headers });
+      const transaction = { signature: "0x00", executionParams: { execId: "1", deadline: "1", metadata: "0x00", tokens: [], instructions: [] } };
+      await route.fulfill({ headers, json: { ...request.postDataJSON(), stopLimit: "890000", estimatedAmount: "900000", transaction } });
+    });
+
+    // The policy must be there and leave eval out, or no violation would mean nothing.
+    const policy = (await page.request.get("/")).headers()["content-security-policy-report-only"];
+    expect(policy).toMatch(/(^|; )script-src 'self'/);
+    expect(policy).not.toContain("'unsafe-eval'");
+    await connect(page);
+  });
+
+  /** None so far, and then a control: the page does report an eval, so the empty list is a real answer. The eval runs in
+   * a timer, because Chromium lets one made directly by the test's own `evaluate` through without a report. */
+  async function expectNoViolation(page: Page) {
+    expect(await violations(page)).toEqual([]);
+    await page.evaluate(() => void setTimeout(() => new Function(""), 0));
+    await expect.poll(() => violations(page)).toEqual(["script-src eval (report)"]);
+  }
+
+  // One page each: the setting holds for the whole page, so the window opened first would cover for the other.
+  test("Swap raises no violation of the report-only policy, opened and through an estimate", async ({ page }) => {
+    const swap = await openApp(page, "swap", "Swap");
+    await swap.getByLabel("Amount to send").fill("1");
+    await expect(swap.getByLabel("Estimated amount to receive")).toHaveValue("0.9");
+    await expectNoViolation(page);
+  });
+
+  test("Bridge raises no violation of the report-only policy, opened and through a bridge that is refused", async ({ page }) => {
+    const bridge = await openApp(page, "bridge", "Bridge");
+    await bridge.getByRole("button", { name: "From Arc" }).click();
+    await bridge.getByLabel("Amount to bridge").fill("1");
+    await bridge.getByRole("button", { name: "Bridge", exact: true }).click();
+    // The stand-in wallet signs nothing and no other chain answers, so App Kit checks the request and then gives up.
+    await expect(bridge.getByRole("button", { name: "Done" })).toBeVisible();
+    await expectNoViolation(page);
   });
 });
 

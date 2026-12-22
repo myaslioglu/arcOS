@@ -8,7 +8,8 @@ export const bridge: AppManifest = {
   icon: Waypoints,
   category: "trade",
   window: { w: 440, h: 520 },
-  load: () => import("./Window"),
+  // zod's eval is turned off before the window brings Circle's App Kit in (lib/zod-jitless.ts).
+  load: () => import("@/lib/zod-jitless").then(() => import("./Window")),
   requiresWallet: true,
   release: "r0",
 };
