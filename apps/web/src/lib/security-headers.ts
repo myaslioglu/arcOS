@@ -128,7 +128,8 @@ type Directive = readonly [name: string, sources: readonly string[]];
  * do load are all from this site, so `script-src 'self'` still keeps every other host's script out.
  *
  * `dev` adds 'unsafe-eval', which React's development build needs to rebuild server errors in the browser (the Next guide
- * says so); a production build doesn't.
+ * says so); a production build doesn't. zod 4, which Circle's App Kit loads in Swap and Bridge, would eval in production
+ * too, so lib/zod-jitless.ts turns that off.
  *
  * There is no `upgrade-insecure-requests`, here or in the enforced policy. A report-only policy ignores it, and Chromium
  * logs a console error about that on every page. Enforced, it isn't needed: HSTS already keeps every visit on https and

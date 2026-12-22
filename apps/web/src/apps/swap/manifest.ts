@@ -8,7 +8,8 @@ export const swap: AppManifest = {
   icon: ArrowLeftRight,
   category: "trade",
   window: { w: 420, h: 480 },
-  load: () => import("./Window"),
+  // zod's eval is turned off before the window brings Circle's App Kit in (lib/zod-jitless.ts).
+  load: () => import("@/lib/zod-jitless").then(() => import("./Window")),
   requiresWallet: true,
   release: "r0",
   pinned: true,
