@@ -13,20 +13,6 @@ import {
   polygonAmoy,
   sepolia,
 } from "viem/chains";
-import {
-  Arbitrum,
-  ArbitrumSepolia,
-  Avalanche,
-  AvalancheFuji,
-  Base,
-  BaseSepolia,
-  Ethereum,
-  EthereumSepolia,
-  Optimism,
-  OptimismSepolia,
-  Polygon,
-  PolygonAmoy,
-} from "@circle-fin/app-kit/chains";
 import { CHAINS, activeNetwork, type NetworkId } from "@arcos/chain";
 
 /**
@@ -47,6 +33,11 @@ import { CHAINS, activeNetwork, type NetworkId } from "@arcos/chain";
  * adapter reads the chain through them; viem's defaults (ethereum.reth.rs, 11155111.rpc.thirdweb.com, ...) are not.
  * wagmi's `http()` transport and the WalletConnect provider's `rpcMap` both take the first of them.
  *
+ * App Kit's id, chain id and RPC endpoints for each chain are copied here (`KIT`) rather than imported from
+ * @circle-fin/app-kit/chains: providers/wagmi.ts loads this module on every page, and that module brings App Kit's chain
+ * registry and zod with it, which only Swap and Bridge need. wallet-chains.test.ts checks the copy against the installed
+ * App Kit's definitions, so a bump that changes one of them fails there.
+ *
  * Adding a chain here changes what an existing WalletConnect session is checked against: wagmi's connector reads the
  * chains it asked for last time (`requestedChainsIds`) and treats a session that lacks a configured chain as stale, so
  * such a session is dropped on the next reload and the visitor pairs again, this time with every chain in the session.
@@ -57,22 +48,45 @@ type KitDefinition = { chain: string; chainId: number; rpcEndpoints: readonly st
 /** One destination chain: App Kit's definition (the bridge id and RPC hosts) and viem's (what wagmi wants). */
 export type DestinationChain = { kit: KitDefinition; viem: Chain };
 
+/**
+ * App Kit's definitions of the chains Bridge offers, as @circle-fin/app-kit/chains exports them (1.24.2), keyed by its
+ * export names: the three fields this module uses, and no more.
+ */
+export const KIT = {
+  Ethereum: { chain: "Ethereum", chainId: 1, rpcEndpoints: ["https://ethereum-rpc.publicnode.com", "https://ethereum.publicnode.com"] },
+  Base: { chain: "Base", chainId: 8453, rpcEndpoints: ["https://mainnet.base.org", "https://base.publicnode.com"] },
+  Arbitrum: { chain: "Arbitrum", chainId: 42161, rpcEndpoints: ["https://arb1.arbitrum.io/rpc"] },
+  Optimism: { chain: "Optimism", chainId: 10, rpcEndpoints: ["https://mainnet.optimism.io"] },
+  Polygon: { chain: "Polygon", chainId: 137, rpcEndpoints: ["https://polygon.publicnode.com", "https://polygon.drpc.org"] },
+  Avalanche: { chain: "Avalanche", chainId: 43114, rpcEndpoints: ["https://api.avax.network/ext/bc/C/rpc"] },
+  EthereumSepolia: { chain: "Ethereum_Sepolia", chainId: 11155111, rpcEndpoints: ["https://ethereum-sepolia-rpc.publicnode.com"] },
+  BaseSepolia: { chain: "Base_Sepolia", chainId: 84532, rpcEndpoints: ["https://sepolia.base.org"] },
+  ArbitrumSepolia: { chain: "Arbitrum_Sepolia", chainId: 421614, rpcEndpoints: ["https://sepolia-rollup.arbitrum.io/rpc"] },
+  OptimismSepolia: { chain: "Optimism_Sepolia", chainId: 11155420, rpcEndpoints: ["https://sepolia.optimism.io"] },
+  PolygonAmoy: {
+    chain: "Polygon_Amoy_Testnet",
+    chainId: 80002,
+    rpcEndpoints: ["https://polygon-amoy-bor-rpc.publicnode.com", "https://polygon-amoy.drpc.org"],
+  },
+  AvalancheFuji: { chain: "Avalanche_Fuji", chainId: 43113, rpcEndpoints: ["https://api.avax-test.network/ext/bc/C/rpc"] },
+} as const satisfies Record<string, KitDefinition>;
+
 const MAINNET: DestinationChain[] = [
-  { kit: Ethereum, viem: mainnet },
-  { kit: Base, viem: base },
-  { kit: Arbitrum, viem: arbitrum },
-  { kit: Optimism, viem: optimism },
-  { kit: Polygon, viem: polygon },
-  { kit: Avalanche, viem: avalanche },
+  { kit: KIT.Ethereum, viem: mainnet },
+  { kit: KIT.Base, viem: base },
+  { kit: KIT.Arbitrum, viem: arbitrum },
+  { kit: KIT.Optimism, viem: optimism },
+  { kit: KIT.Polygon, viem: polygon },
+  { kit: KIT.Avalanche, viem: avalanche },
 ];
 
 const TESTNET: DestinationChain[] = [
-  { kit: EthereumSepolia, viem: sepolia },
-  { kit: BaseSepolia, viem: baseSepolia },
-  { kit: ArbitrumSepolia, viem: arbitrumSepolia },
-  { kit: OptimismSepolia, viem: optimismSepolia },
-  { kit: PolygonAmoy, viem: polygonAmoy },
-  { kit: AvalancheFuji, viem: avalancheFuji },
+  { kit: KIT.EthereumSepolia, viem: sepolia },
+  { kit: KIT.BaseSepolia, viem: baseSepolia },
+  { kit: KIT.ArbitrumSepolia, viem: arbitrumSepolia },
+  { kit: KIT.OptimismSepolia, viem: optimismSepolia },
+  { kit: KIT.PolygonAmoy, viem: polygonAmoy },
+  { kit: KIT.AvalancheFuji, viem: avalancheFuji },
 ];
 
 /** The pairs for one network, each checked to be the same chain under both names. */
