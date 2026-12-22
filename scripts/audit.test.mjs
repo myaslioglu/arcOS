@@ -214,11 +214,20 @@ describe("rootAdvisories and advisoryId", () => {
 describe("readAllowlist", () => {
   it("accepts the committed allowlist, every entry complete and scoped to one audit root", () => {
     const list = readAllowlist(fs.readFileSync(path.join(root, DEFAULT_ALLOWLIST), "utf8"));
-    expect(list.length).toBeGreaterThan(0);
+    expect(Array.isArray(list)).toBe(true);
     for (const e of list) {
       expect(Object.keys(e)).toEqual(expect.arrayContaining(["id", "package", "reason", "until", "paths"]));
       expect(e.paths).toHaveLength(1);
     }
+  });
+
+  it("accepts an empty allowlist, under which every high or critical finding fails and nothing else does", () => {
+    expect(readAllowlist("[]")).toEqual([]);
+    expect(evaluate({}, [], { today: TODAY, isProd: devOnly })).toMatchObject({ ok: true, allowed: [], failures: [], expired: [] });
+    const r = evaluate(bracesChain, [], { today: TODAY, isProd: devOnly });
+    expect(r.ok).toBe(false);
+    expect(r.allowed).toEqual([]);
+    expect(r.failures.length).toBeGreaterThan(0);
   });
 
   it("accepts paths and runtime, and the same id for different roots", () => {
