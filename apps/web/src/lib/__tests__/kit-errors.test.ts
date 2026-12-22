@@ -160,6 +160,14 @@ describe("walletWords", () => {
     for (const value of [undefined, null, 42]) expect(walletWords(value)).toBe(value);
   });
 
+  // viem reads an abort by its name, and neither wraps nor retries it: a rebuilt Error would lose that.
+  it("leaves an AbortError as it is, even with words under its cause", () => {
+    const abort = Object.assign(new Error("The operation was aborted.", { cause: new Error("closed") }), { name: "AbortError" });
+    expect(walletWords(abort)).toBe(abort);
+    const domAbort = new DOMException("The operation was aborted.", "AbortError");
+    expect(walletWords(domAbort)).toBe(domAbort);
+  });
+
   it("stops on a cause chain that loops, and never throws on a hostile error", () => {
     const looped: { message: string; cause?: unknown } = { message: "Request failed" };
     looped.cause = { message: "User rejected the request.", cause: looped };
