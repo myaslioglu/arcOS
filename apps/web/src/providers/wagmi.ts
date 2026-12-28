@@ -67,7 +67,17 @@ export const wagmiConfig = createConfig({
   connectors: [
     injected(),
     ...(walletConnectProjectId
-      ? [lazyWalletConnect({ projectId: walletConnectProjectId, showQrModal: true, metadata: WALLETCONNECT_METADATA })]
+      ? [
+          lazyWalletConnect({
+            projectId: walletConnectProjectId,
+            showQrModal: true,
+            metadata: WALLETCONNECT_METADATA,
+            // Part of the names WalletConnect stores its sessions under in the browser. Sessions from before
+            // packages/walletconnect-safe-json took over its parsing (2026-12-28) have other names, so none is read back:
+            // whoever had one connects once more.
+            customStoragePrefix: "v2",
+          }),
+        ]
       : []),
   ],
   // Each chain's own default RPC (for the destination chains, App Kit's endpoints, which the connect-src lists).

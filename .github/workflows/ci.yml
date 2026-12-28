@@ -76,6 +76,11 @@ jobs:
       - name: Build (web)
         run: npm run build -w @arcos/web
 
+      # The build just made must hold this repo's copy of WalletConnect's parser (packages/walletconnect-safe-json) and
+      # nowhere the published one. Reads the client files only, in well under a second.
+      - name: WalletConnect's parser in the client bundle
+        run: node scripts/walletconnect-json.mjs apps/web/.next/static
+
       # Fails if the committed ABIs (packages/chain/src/abis) don't match what the current Solidity
       # sources actually export — catching a contract change whose regenerated ABI never got
       # committed alongside it.

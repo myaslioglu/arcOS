@@ -89,6 +89,15 @@ describe("checkLockfile", () => {
     expect(problems.some((p) => p.includes("appkit-common") && p.includes("null"))).toBe(true);
   });
 
+  it("reads a package this repo links in an npm one's place by its own entry, and refuses a link that leads nowhere", () => {
+    const linked = (target) =>
+      checkLockfile(lock({ "node_modules/@walletconnect/safe-json": { resolved: "packages/walletconnect-safe-json", link: true }, ...target }));
+    const ok = linked({ "packages/walletconnect-safe-json": { name: "@walletconnect/safe-json", ...pkg("1.0.2", "MIT") } });
+    expect(ok).toEqual({ found: ["@walletconnect/safe-json@1.0.2"], problems: [] });
+    expect(linked({ "packages/walletconnect-safe-json": pkg("1.0.2", "UNLICENSED") }).problems).toHaveLength(1);
+    expect(linked({}).problems).toHaveLength(1);
+  });
+
   it("refuses something that isn't a lockfile", () => {
     expect(() => checkLockfile({})).toThrow(/packages map/);
   });

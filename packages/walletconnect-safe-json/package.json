@@ -1,0 +1,10 @@
+{
+  "name": "@walletconnect/safe-json",
+  "version": "1.0.2",
+  "private": true,
+  "description": "Takes the place of the npm package of this name and version for every WalletConnect package. Keep both as they are (see index.js).",
+  "license": "MIT",
+  "type": "module",
+  "main": "index.js",
+  "types": "index.d.ts"
+}

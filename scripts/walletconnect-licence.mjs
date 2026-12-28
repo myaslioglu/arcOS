@@ -63,11 +63,14 @@ export function checkLockfile(lock) {
     const m = SCOPED.exec(key);
     if (!m) continue;
     const [, scope, name] = m;
-    const id = `${scope}/${name}@${entry.version}`;
+    // A link is to a package of this repo that takes the npm one's place (packages/walletconnect-safe-json): npm writes
+    // its version and licence on that package's own entry.
+    const pkg = (entry.link ? packages[entry.resolved] : entry) ?? {};
+    const id = `${scope}/${name}@${pkg.version}`;
     found.push(id);
-    if (!isPermissive(entry.license)) problems.push(`${key}: ${id} has licence ${JSON.stringify(entry.license ?? null)}`);
+    if (!isPermissive(pkg.license)) problems.push(`${key}: ${id} has licence ${JSON.stringify(pkg.license ?? null)}`);
     if (scope === "@walletconnect" && !WALLETCONNECT_MONOREPO.has(name)) continue;
-    const version = parseVersion(entry.version);
+    const version = parseVersion(pkg.version);
     if (!version) problems.push(`${key}: ${id} has a version this check can't read`);
     else if (atOrPast(version, FIRST_RELICENSED[scope])) {
       problems.push(`${key}: ${id} is at or past ${scope} ${FIRST_RELICENSED[scope].join(".")}, the line this check holds against Reown's licence`);

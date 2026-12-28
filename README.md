@@ -150,6 +150,8 @@ the suite's types; `npm run lint` covers it too.
 - `packages/data` — the Firestore layer for the named database `arcos`: collection names, document
   types, id helpers and converters (the pure entry, `@arcos/data`, which never imports
   firebase-admin), and `arcosDb()` (the server-only entry, `@arcos/data/server`).
+- `packages/walletconnect-safe-json` — WalletConnect's JSON parser with one change, in place of the npm package of the
+  same name ([SECURITY.md](./SECURITY.md#walletconnectsafe-json-replaced-by-a-package-of-this-repo)).
 - `functions` — the scheduled functions (codebase `arcos`): `arcosIndexer` records new USDC and
   EURC pools and their tokens, inspects them, keeps Radar's first pages and counts usage for Stats. Bundled with esbuild
   into `functions/deploy`.
