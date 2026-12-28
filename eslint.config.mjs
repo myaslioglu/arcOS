@@ -22,6 +22,8 @@ const eslintConfig = defineConfig([
     // The functions bundle (esbuild output) and the folders its test builds into.
     "functions/deploy/**",
     "functions/.bundle-test-*/**",
+    // The published file, kept byte for byte: what the tests compare this repo's copy of the parser with.
+    "apps/web/src/providers/__tests__/fixtures/walletconnect-safe-json-1.0.2.cjs",
   ]),
 ]);
 

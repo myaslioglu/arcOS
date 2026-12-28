@@ -221,6 +221,8 @@ they connected earlier. A session that ended or expired costs at most one more l
 a separate chunk, and `apps/web/src/providers/lazyWalletConnect.ts` stops wagmi from importing it on every page load, which its
 own connector would do. CCIP-Read stays off in the wagmi config (`apps/web/src/providers/wagmi.ts`), with WalletConnect in it too.
 
+Messages from a wallet are parsed without `__proto__` keys, by this repo's copy of WalletConnect's parser (below).
+
 ## Dependency exceptions
 
 Deliberate, documented exceptions to this project's "no high/critical `npm audit` findings" rule.
@@ -333,3 +335,20 @@ Deliberate, documented exceptions to this project's "no high/critical `npm audit
   installed `@walletconnect/*` or `@reown/*` packages, and nothing in the web build, loads `query-string`; it is a
   declared dependency only. Remove the override once WalletConnect drops the dependency (the packages are pinned at
   their last Apache-2.0 release; see `apps/web/src/providers/wagmi.ts`).
+
+### `@walletconnect/safe-json` (replaced by a package of this repo)
+
+- **What it is:** the small parser every WalletConnect package decodes with, `@walletconnect/safe-json 1.0.2` (MIT).
+  WalletConnect stays at 2.21.8, its last Apache-2.0 release, so a fix can't come from an upgrade.
+- **Replaced by:** `packages/walletconnect-safe-json`, the published code with one change: `__proto__` keys are left out
+  of what it parses, and text that is `__proto__` or starts with `__proto__:` reads as null.
+- **How it gets there:** it is a workspace with the name and version WalletConnect's packages ask for, so npm links it
+  where the published one would go, for all of them. Not an `overrides` entry: with npm 11.19.1, an override to a local
+  folder didn't put this package in the published one's place. The name and version must stay as they are.
+- **Checked by:** `apps/web/src/providers/__tests__/walletconnect-json.test.ts`, which runs WalletConnect's own clients
+  over an in-memory relay, compares the parser with the published one and reads the lockfile; and
+  `scripts/walletconnect-json.mjs`, which CI runs on the client build.
+- **Storage:** WalletConnect reads IndexedDB through `unstorage`, whose own parser (`destr`) leaves `__proto__` keys out
+  too. Sessions stored before the change came through the published parser, so none is read back: `customStoragePrefix`
+  in `apps/web/src/providers/wagmi.ts` gives the ones stored since then other names. The same tests cover both.
+- **Exit condition:** remove it once nothing installs `@walletconnect/safe-json`.
